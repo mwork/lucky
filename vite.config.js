@@ -6,4 +6,14 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ['three'],
+          mediapipe: ['@mediapipe/tasks-vision'],
+        },
+      },
+    },
+  },
 });

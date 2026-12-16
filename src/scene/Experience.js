@@ -94,12 +94,13 @@ export class Experience {
     this.onPhotoFireworksChange = options.onPhotoFireworksChange || (() => {});
     this.playFireworksWithoutPhotos = options.playFireworksWithoutPhotos || (complete => complete());
     this.onFireworkSound = options.onFireworkSound || (() => {});
+    this.onQualityAutoChange = options.onQualityAutoChange || null;
 
     this.mobile =
       window.matchMedia('(pointer: coarse)').matches ||
       Math.min(window.innerWidth, window.innerHeight) < 650;
 
-    this.quality = 'medium';
+    this.quality = 'high';
     this.themeId = 'classicEmerald';
     this.targetTheme = THEMES[this.themeId];
 
@@ -154,6 +155,10 @@ export class Experience {
     this.fpsFrames = 0;
     this.fpsWindowStart = performance.now();
     this.currentFps = 0;
+
+    // 自动降画质保护：持续低帧率时逐档下调，避免卡顿
+    this._autoQuality = true;
+    this._lowFpsWindows = 0;
 
     this.dragging = new Map();
     this.lastPinchDist = 0;
@@ -342,6 +347,24 @@ export class Experience {
       theme: this.targetTheme.name,
       fps: this.currentFps,
     });
+  }
+
+  // 开场结束且未开启手势/烟花时，连续 3 秒低于 27 FPS 自动降一档画质
+  _autoQualityGuard() {
+    if (!this._autoQuality || !this.introCompleted || document.hidden) return;
+    if (this.gesturePerformanceMode || this.photoFireworks.playing) {
+      this._lowFpsWindows = 0;
+      return;
+    }
+    const order = ['high', 'medium', 'low'];
+    const idx = order.indexOf(this.quality);
+    if (idx >= order.length - 1) return;
+    this._lowFpsWindows = this.currentFps > 0 && this.currentFps < 27 ? this._lowFpsWindows + 1 : 0;
+    if (this._lowFpsWindows >= 6) {
+      this._lowFpsWindows = 0;
+      this.setQuality(order[idx + 1]);
+      this.onQualityAutoChange?.(order[idx + 1]);
+    }
   }
 
   setTheme(themeId) {
@@ -1084,6 +1107,7 @@ export class Experience {
         this.fpsFrames = 0;
         this.fpsWindowStart = now;
         this._emitStatus();
+        this._autoQualityGuard();
       }
     };
     this.rafId = requestAnimationFrame(tick);

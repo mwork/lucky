@@ -82,6 +82,7 @@ async function start() {
 
   const experience = new Experience(canvas, {
     onStatus: (info) => controls?.updateStatus(info),
+    onQualityAutoChange: (id) => controls?.syncQualityUI(id, true),
     onError: (msg) => showFatalError(msg),
     onSpark: () => sound.playSpark((experience._ndc?.x || 0) * 0.65),
     onFireworkSound: (type, detail) => sound.playFireworkEvent(type, detail),

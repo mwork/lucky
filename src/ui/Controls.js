@@ -36,6 +36,7 @@ export class Controls {
     this.onOpeningPlaybackChange = onOpeningPlaybackChange;
 
     this.greetingEl = document.getElementById('greeting');
+    this.greetingTip = document.getElementById('greeting-tip');
     this.btnRotate = document.getElementById('btn-rotate');
     this.btnReplay = document.getElementById('btn-replay');
     this.btnMode = document.getElementById('btn-mode');
@@ -52,6 +53,8 @@ export class Controls {
     this.btnToolbarHide = document.getElementById('btn-toolbar-hide');
     this.btnToolbarShow = document.getElementById('btn-toolbar-show');
     this.btnSound = document.getElementById('btn-sound');
+    this.soundLabel = document.getElementById('sound-label');
+    this.trackNameEl = document.getElementById('track-name');
     this.btnMusicNext = document.getElementById('btn-music-next');
     this.toolbarHidden = false;
 
@@ -434,7 +437,7 @@ export class Controls {
           : '单指旋转 · 双指缩放 · 点击撒星光 · 点击文字改祝福';
       } else {
         this.hintEl.textContent =
-          '拖拽旋转 · 滚轮缩放 · 点击撒星光/照片 · G 抓照片 · Space 暂停 · X 星云';
+          '拖拽旋转 · 滚轮缩放 · 点击撒星光/照片 · 右上角打开设置 · Space 暂停 · X 星云';
       }
     };
     this._updateHintText();
@@ -484,9 +487,18 @@ export class Controls {
     }
   }
 
+  syncQualityUI(id, auto = false) {
+    if (this.selectQuality) this.selectQuality.value = id;
+    if (auto) {
+      const label = { low: '流畅', medium: '标准', high: '精细' }[id] || id;
+      this._showToast(`帧率偏低，已自动切换到「${label}」画质，可在设置中手动调整`, 3600);
+    }
+  }
+
   syncRotateUI() {
     const auto = this.experience.autoRotate;
-    this.btnRotate.textContent = auto ? '❚❚' : '▶';
+    this.btnRotate.textContent = auto ? '❚❚ 暂停' : '▶ 旋转';
+    this.btnRotate.classList.toggle('active', !auto);
     this.btnRotate.setAttribute('aria-label', auto ? '暂停自动旋转' : '继续自动旋转');
   }
 
@@ -775,6 +787,7 @@ export class Controls {
     if (this.btnSound) {
       this.btnSound.classList.toggle('active', playing);
       this.btnSound.classList.toggle('pending', pending);
+      if (this.soundLabel) this.soundLabel.textContent = playing ? '播放中' : pending ? '开启' : '已关闭';
       this.btnSound.setAttribute('aria-pressed', String(on));
       this.btnSound.setAttribute(
         'aria-label',
@@ -793,6 +806,7 @@ export class Controls {
     if (this.btnMusicNext) {
       this.btnMusicNext.title = `切换内置曲目${trackName ? `：${trackName}` : ''} (N)`;
     }
+    if (this.trackNameEl) this.trackNameEl.textContent = trackName || '—';
   }
 
   async _switchTrack() {
@@ -821,7 +835,10 @@ export class Controls {
     toolbar.inert = this.toolbarHidden;
     document.body.classList.toggle('toolbar-hidden', this.toolbarHidden);
     this.btnToolbarShow.classList.toggle('hidden', !this.toolbarHidden);
-    if (moveFocus) (hidden ? this.btnToolbarShow : this.btnRotate).focus({ preventScroll: true });
+    if (moveFocus) {
+      if (hidden) document.getElementById('scene')?.focus({ preventScroll: true });
+      else this.btnToolbarHide.focus({ preventScroll: true });
+    }
   }
 
   startFireworks() {
@@ -856,6 +873,7 @@ export class Controls {
     });
 
     this.selectQuality.addEventListener('change', (e) => {
+      this.experience._autoQuality = false;
       this.experience.setQuality(e.target.value);
     });
 
@@ -970,10 +988,51 @@ export class Controls {
     this.btnFull.addEventListener('click', () => this._toggleFullscreen());
     document.addEventListener('fullscreenchange', () => this.syncFullscreenUI());
     document.addEventListener('webkitfullscreenchange', () => this.syncFullscreenUI());
-    this.btnToolbarHide?.addEventListener('click', () => this.setToolbarHidden(true));
-    this.btnToolbarShow?.addEventListener('click', () => this.setToolbarHidden(false));
+    // × 与「设置」都用 pointerdown 切换：抢在画布 setPointerCapture 之前处理，
+    // 避免快速连点时 click 被重定向到画布导致抽屉无法收起
+    const toolbarEl = this.btnToolbarHide.closest('.toolbar');
+    this.btnToolbarHide?.addEventListener('pointerdown', () => this.setToolbarHidden(true));
+    this.btnToolbarHide?.addEventListener('click', () => {
+      if (!this.toolbarHidden) this.setToolbarHidden(true);
+    });
+    this.btnToolbarShow?.addEventListener('pointerdown', () => this.setToolbarHidden(!this.toolbarHidden));
+    this.btnToolbarShow?.addEventListener('click', () => {
+      if (this.toolbarHidden) this.setToolbarHidden(false);
+    });
+
+    // 右上角热区：点击展开设置；点击其他区域自动收起（弹窗打开时除外）
+    document.addEventListener('pointerdown', (e) => {
+      const t = e.target;
+      if (this.toolbarHidden) {
+        if (document.body.classList.contains('intro-pending')) return;
+        if (t.closest('.photo-modal, .tree-share-dialog, .cam-hud, .greeting, .intro-poetry, .landscape-toggle')) return;
+        const w = this.experience.canvas.clientWidth || window.innerWidth;
+        if (e.clientX >= w - 96 && e.clientY <= 96) {
+          this.setToolbarHidden(false);
+        }
+        return;
+      }
+      if (toolbarEl.contains(t) || this.btnToolbarShow.contains(t)) return;
+      if (t.closest('.photo-modal, .tree-share-dialog, .cam-hud, .greeting, .greeting-tip, .intro-poetry')) return;
+      this.setToolbarHidden(true);
+    }, true);
     this.btnSound?.addEventListener('click', () => this.sound?.toggle());
     this.btnMusicNext?.addEventListener('click', () => this._switchTrack());
+
+    if (this.greetingTip && !this.shared && window.matchMedia('(hover: hover)').matches) {
+      const showTip = () => {
+        if (this.editingGreeting || this.greetingEl.classList.contains('greeting-hidden')) return;
+        const rect = this.greetingEl.getBoundingClientRect();
+        this.greetingTip.style.left = `${Math.round(rect.left + rect.width / 2 - this.greetingTip.offsetWidth / 2)}px`;
+        this.greetingTip.style.top = `${Math.round(rect.bottom + 6)}px`;
+        this.greetingTip.classList.add('visible');
+      };
+      const hideTip = () => this.greetingTip.classList.remove('visible');
+      this.greetingEl.addEventListener('pointerenter', showTip);
+      this.greetingEl.addEventListener('pointerleave', hideTip);
+      this.greetingEl.addEventListener('click', hideTip);
+      window.addEventListener('resize', hideTip);
+    }
 
     this.greetingEl.addEventListener('click', () => this._beginEditGreeting());
     this.greetingEl.addEventListener('blur', () => this._finishEditGreeting(true));
@@ -990,6 +1049,10 @@ export class Controls {
     document.addEventListener('keydown', (e) => {
       if (this.editingGreeting || document.getElementById('tree-share-dialog').open) return;
       if (e.key === 'Escape') {
+        if (!this.toolbarHidden) {
+          this.setToolbarHidden(true);
+          return;
+        }
         if (this.blessingModal && !this.blessingModal.classList.contains('hidden')) {
           this.closeBlessingModal();
           return;

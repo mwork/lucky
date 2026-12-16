@@ -1,4 +1,5 @@
 import { CHRISTMAS_TRACKS } from '../config/tracks.js';
+import { MUSIC_TRACKS, musicTrackUrl } from '../config/music-tracks.js';
 
 const FIREWORK_SAMPLE_BASE = './audio/fireworks/';
 const FIREWORK_SAMPLE_FILES = {
@@ -51,6 +52,16 @@ export class SoundEngine {
     this.lastSparkMs = 0;
     this.sparkIndex = 0;
     this._iosHtmlAudio = null;
+
+    // 文件背景音乐（public/music），优先于合成圣诞曲
+    this.fileTracks = options.fileTracks ?? (typeof globalThis.document !== 'undefined' ? MUSIC_TRACKS : []);
+    this._musicEl = null;
+    this._musicElSrc = null;
+    this._musicSourceNode = null;
+  }
+
+  get _hasFileTracks() {
+    return Array.isArray(this.fileTracks) && this.fileTracks.length > 0;
   }
 
   get isPlaying() {
@@ -59,7 +70,7 @@ export class SoundEngine {
       this.ctx &&
       this.ctx.state === 'running' &&
       !this.suspendedByPage &&
-      this.musicTimer
+      (this._hasFileTracks ? this._musicEl && !this._musicEl.paused : this.musicTimer)
     );
   }
 
@@ -68,6 +79,9 @@ export class SoundEngine {
   }
 
   get currentTrack() {
+    if (this._hasFileTracks) {
+      return this.fileTracks[this.currentTrackIdx % this.fileTracks.length];
+    }
     return CHRISTMAS_TRACKS[this.currentTrackIdx] || CHRISTMAS_TRACKS[0];
   }
 
@@ -134,7 +148,7 @@ export class SoundEngine {
       this.ctx = ctx;
 
       ctx.addEventListener?.('statechange', () => {
-        if (this.enabled && this.readyToPlay && ctx.state === 'running' && !this.suspendedByPage && !this.musicTimer) {
+        if (this.enabled && this.readyToPlay && ctx.state === 'running' && !this.suspendedByPage && !this.isPlaying) {
           this.startMusicPlayback();
         } else {
           this._emitChange();
@@ -352,9 +366,54 @@ export class SoundEngine {
     src.stop(now + duration + 0.01);
   }
 
+  _ensureMusicElement() {
+    if (this._musicEl || typeof globalThis.Audio !== 'function') return this._musicEl;
+    const el = new globalThis.Audio();
+    el.loop = true;
+    el.preload = 'auto';
+    el.playsInline = true;
+    el.setAttribute?.('playsinline', '');
+    el.setAttribute?.('webkit-playsinline', '');
+    el.addEventListener?.('play', () => this._emitChange());
+    el.addEventListener?.('pause', () => this._emitChange());
+    this._musicEl = el;
+    // 接入 WebAudio 音乐总线：烟花时可以统一压低背景音乐音量
+    try {
+      if (this.ctx && typeof this.ctx.createMediaElementSource === 'function' && this.musicGain) {
+        this._musicSourceNode = this.ctx.createMediaElementSource(el);
+        this._musicSourceNode.connect(this.musicGain);
+      }
+    } catch {
+      this._musicSourceNode = null;
+    }
+    return el;
+  }
+
+  _startFileMusic() {
+    const el = this._ensureMusicElement();
+    if (!el) return false;
+    const url = musicTrackUrl(this.currentTrack);
+    if (this._musicElSrc !== url) {
+      this._musicElSrc = url;
+      el.src = url;
+    }
+    const p = el.play?.();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => this._emitChange());
+    }
+    this._scheduleFireworkPreload();
+    this._emitChange();
+    return true;
+  }
+
   startMusicPlayback() {
     this.stopMusicPlayback();
     if (!this.enabled || !this.readyToPlay || this.suspendedByPage || !this.ctx || this.ctx.state !== 'running') return;
+
+    if (this._hasFileTracks) {
+      this._startFileMusic();
+      return;
+    }
 
     const track = this.currentTrack;
     const tick = () => {
@@ -384,6 +443,9 @@ export class SoundEngine {
     if (this.musicTimer) {
       globalThis.clearInterval(this.musicTimer);
       this.musicTimer = 0;
+    }
+    if (this._musicEl && !this._musicEl.paused) {
+      this._musicEl.pause();
     }
   }
 
@@ -509,7 +571,7 @@ export class SoundEngine {
     this.readyToPlay = true;
     if (!this.enabled || this.suspendedByPage) return;
     if (this.ctx?.state === 'running') {
-      if (!this.musicTimer) this.startMusicPlayback();
+      if (!this.isPlaying) this.startMusicPlayback();
       return;
     }
     this.unlock({ fromGesture: false });
@@ -537,7 +599,7 @@ export class SoundEngine {
       }
     }
     if (!this.enabled || this.suspendedByPage) return false;
-    if (this.readyToPlay && ctx?.state === 'running' && !this.musicTimer) {
+    if (this.readyToPlay && ctx?.state === 'running' && !this.isPlaying) {
       this.startMusicPlayback();
     }
     this._emitChange();
@@ -545,13 +607,15 @@ export class SoundEngine {
   }
 
   async nextTrack() {
-    this.currentTrackIdx = (this.currentTrackIdx + 1) % CHRISTMAS_TRACKS.length;
+    const total = this._hasFileTracks ? this.fileTracks.length : CHRISTMAS_TRACKS.length;
+    this.currentTrackIdx = (this.currentTrackIdx + 1) % total;
     this.noteStep = 0;
     this.enabled = true;
     this.readyToPlay = true;
     this.stopMusicPlayback();
+    if (this._hasFileTracks && this._musicEl) this._musicEl.currentTime = 0;
     await this.unlock({ fromGesture: true });
-    if (this.enabled && this.ctx?.state === 'running' && !this.musicTimer) {
+    if (this.enabled && this.ctx?.state === 'running' && !this.isPlaying) {
       this.startMusicPlayback();
     }
     this._emitChange();
@@ -602,6 +666,13 @@ export class SoundEngine {
 
   dispose() {
     this.stopMusicPlayback();
+    if (this._musicEl) {
+      this._musicEl.removeAttribute?.('src');
+      this._musicEl.src = '';
+      this._musicEl = null;
+    }
+    this._musicElSrc = null;
+    this._musicSourceNode = null;
     this._iosHtmlAudio = null;
     globalThis.clearTimeout(this._preloadTimer);
     this._preloadTimer = 0;
