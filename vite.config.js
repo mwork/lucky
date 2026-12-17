@@ -10,8 +10,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          three: ['three'],
-          mediapipe: ['@mediapipe/tasks-vision'],
+          three: ['three'],
         },
       },
     },

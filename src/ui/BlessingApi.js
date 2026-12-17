@@ -1,6 +1,7 @@
 // 祝福文案的开放接口来源：Pollinations 文本生成接口
 // （开源项目 pollinations/pollinations，免 key，按 IP 限流：约 45 秒 1 次）。
 // 请求失败、被限流或超时时返回空数组，由调用方决定兜底文案。
+import { formatBlessingLine, parseBlessingLine } from '../config/blessing-format.js';
 
 const API_ENDPOINT = 'https://text.pollinations.ai/';
 const CACHE_KEY = 'galaxy_tree_blessing_api_v1';
@@ -8,11 +9,12 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 5000;
 const MAX_LINES = 8;
 
-const PROMPT = '写一段温柔诗意的中文祝福语，用在浪漫星空主题页面。要求：共 7 到 8 行，每行一句，每行不超过 16 个字；不出现圣诞快乐，不要标题、编号、引号或任何解释，只输出正文，一行一句。';
+const PROMPT = '写一段温柔诗意的中文祝福语，用在浪漫星空主题页面。要求：共 7 到 8 行，每行一句，中英对照；每行格式为「中文句子 | English translation」，中文每行不超过 16 个字，英文自然优美、不超过 70 个字符；不出现圣诞快乐，不要标题、编号、引号或任何解释，只输出正文，一行一句。';
 
 /**
  * 把接口返回的纯文本解析成祝福行：
- * 去掉代码块标记、行首编号/项目符号、首尾引号，只保留含中文的短句。
+ * 去掉代码块标记、行首编号/项目符号、首尾引号，只保留含中文的短句；
+ * 若带「| English」则统一成中英对照格式。
  */
 export function parseBlessingLines(text) {
   if (typeof text !== 'string') return [];
@@ -23,7 +25,15 @@ export function parseBlessingLines(text) {
       .replace(/^\s*(?:\d+\s*[.、)）]|[-*•·])\s*/, '')
       .replace(/^[“”"'‘’「」『』]+|[“”"'‘’「」『』]+$/g, '')
       .trim())
-    .filter((line) => line.length >= 2 && line.length <= 30 && /[\u4e00-\u9fff]/.test(line));
+    .map((line) => {
+      const { zh, en } = parseBlessingLine(line);
+      if (zh.length < 2 || zh.length > 30 || !/[\u4e00-\u9fff]/.test(zh)) return '';
+      const cleanEn = en
+        .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+        .trim();
+      return formatBlessingLine(zh, /[A-Za-z]/.test(cleanEn) ? cleanEn.slice(0, 90) : '');
+    })
+    .filter((line) => line.length >= 2);
   const unique = lines.filter((line, index) => lines.indexOf(line) === index);
   return unique.slice(0, MAX_LINES);
 }

@@ -30,6 +30,20 @@ test('parseBlessingLines returns empty for non-string input', () => {
   assert.deepEqual(parseBlessingLines(''), []);
 });
 
+test('parseBlessingLines keeps bilingual pairs and normalizes the separator', () => {
+  const raw = [
+    '1. 愿你眼里有光，心中有暖。｜May your eyes hold light and your heart hold warmth.',
+    '2、往后的日子，还长。 | There is still a long road ahead.',
+    'Just an English translation line, ignore me.',
+    '愿你被岁月温柔以待，',
+  ].join('\n');
+  assert.deepEqual(parseBlessingLines(raw), [
+    '愿你眼里有光，心中有暖。 | May your eyes hold light and your heart hold warmth.',
+    '往后的日子，还长。 | There is still a long road ahead.',
+    '愿你被岁月温柔以待，',
+  ]);
+});
+
 function mockSessionStorage(t) {
   const store = new Map();
   globalThis.sessionStorage = {

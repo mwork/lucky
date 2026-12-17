@@ -377,7 +377,19 @@ export class SoundEngine {
     el.setAttribute?.('webkit-playsinline', '');
     el.addEventListener?.('play', () => { this._musicEnded = false; this._emitChange(); });
     el.addEventListener?.('pause', () => this._emitChange());
-    el.addEventListener?.('ended', () => { this._musicEnded = true; this._emitChange(); });
+    // 列表循环：一首放完自动接下一首，最后一首放完回到第一首
+    el.addEventListener?.('ended', () => {
+      if (!this.enabled || this.suspendedByPage) {
+        this._musicEnded = true;
+        this._emitChange();
+        return;
+      }
+      const total = this.fileTracks.length;
+      if (total > 1) this.currentTrackIdx = (this.currentTrackIdx + 1) % total;
+      this.noteStep = 0;
+      this._musicEnded = false;
+      this._startFileMusic();
+    });
     this._musicEl = el;
     // 接入 WebAudio 音乐总线：烟花时可以统一压低背景音乐音量
     try {
@@ -398,6 +410,11 @@ export class SoundEngine {
     if (this._musicElSrc !== url) {
       this._musicElSrc = url;
       el.src = url;
+    } else if (el.ended) {
+      // 同曲重播（单曲列表或循环回到原曲）：从头开始
+      try {
+        el.currentTime = 0;
+      } catch {}
     }
     const p = el.play?.();
     if (p && typeof p.catch === 'function') {
@@ -597,7 +614,7 @@ export class SoundEngine {
       try {
         await ctx.resume();
       } catch {
-        // 浏览器尚未解锁手势时等待下次交互
+        // 浏览器尚未解锁音频时等待下次交互
       }
     }
     if (!this.enabled || this.suspendedByPage) return false;

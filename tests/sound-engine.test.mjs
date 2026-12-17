@@ -394,6 +394,97 @@ test('SoundEngine preloads real firework MP3 samples and plays stereo lift, burs
   assert.ok(log.bufferStarts.at(-1).when > log.bufferStarts.at(-2).when);
 });
 
+test('file playlist plays all tracks in order and loops back to the first after the last ends', async (t) => {
+  const log = { instances: [], oscillators: [], filters: [], buffersStarted: 0, resumes: 0, suspends: 0 };
+  globalThis.AudioContext = createFakeAudioContextClass(log);
+  const audios = [];
+  globalThis.Audio = class FakeAudioEl {
+    constructor() {
+      this.src = '';
+      this.paused = true;
+      this.ended = false;
+      this.loop = false;
+      this.currentTime = 0;
+      this.plays = 0;
+      this._listeners = {};
+      audios.push(this);
+    }
+    addEventListener(type, cb) { (this._listeners[type] ||= []).push(cb); }
+    setAttribute() {}
+    removeAttribute() {}
+    play() {
+      this.paused = false;
+      this.ended = false;
+      this.plays += 1;
+      (this._listeners.play || []).forEach((cb) => cb());
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+      (this._listeners.pause || []).forEach((cb) => cb());
+    }
+    finish() {
+      this.ended = true;
+      this.paused = true;
+      (this._listeners.ended || []).forEach((cb) => cb());
+    }
+  };
+  t.after(() => {
+    delete globalThis.AudioContext;
+    delete globalThis.Audio;
+  });
+
+  const tracks = [
+    { id: 'a', name: 'A', file: 'a.mp3' },
+    { id: 'b', name: 'B', file: 'b.mp3' },
+    { id: 'c', name: 'C', file: 'c.mp3' },
+  ];
+  const played = [];
+  let engine;
+  engine = new SoundEngine({
+    fileTracks: tracks,
+    onChange: (playing) => { if (playing) played.push(engine.currentTrack.id); },
+  });
+  t.after(() => engine.dispose());
+
+  await engine.unlock();
+  assert.equal(audios.length, 1);
+  const el = audios[0];
+  assert.equal(el.loop, false);
+  assert.equal(engine.currentTrack.id, 'a');
+  assert.match(el.src, /a\.mp3$/);
+  assert.equal(engine.isPlaying, true);
+
+  el.finish();
+  assert.equal(engine.currentTrack.id, 'b');
+  assert.match(el.src, /b\.mp3$/);
+  assert.equal(el.paused, false);
+  assert.equal(engine.isPlaying, true);
+
+  el.finish();
+  assert.equal(engine.currentTrack.id, 'c');
+  assert.match(el.src, /c\.mp3$/);
+
+  // 最后一首放完回到第一首
+  el.finish();
+  assert.equal(engine.currentTrack.id, 'a');
+  assert.match(el.src, /a\.mp3$/);
+  assert.equal(el.paused, false);
+  assert.equal(engine.isPlaying, true);
+  // 每次 start/play 都会触发一次 onChange，去重后应为 a → b → c → a
+  assert.equal(played.filter((id, i) => i === 0 || id !== played[i - 1]).join(','), 'a,b,c,a');
+
+  // 手动切歌仍按列表顺序走
+  const next = await engine.nextTrack();
+  assert.equal(next.id, 'b');
+  el.finish();
+  assert.equal(engine.currentTrack.id, 'c');
+
+  // 关闭音乐后放完不再自动续播
+  await engine.toggle();
+  assert.equal(engine.isPlaying, false);
+});
+
 test('pending pre-gesture resume does not deadlock subsequent user-gesture toggle()', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const log = { instances: [], oscillators: [], filters: [], buffersStarted: 0, resumes: 0, suspends: 0 };

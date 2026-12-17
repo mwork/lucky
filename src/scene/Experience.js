@@ -90,7 +90,6 @@ export class Experience {
     this.onIntroReveal = options.onIntroReveal || (() => {});
     this.onIntroComplete = options.onIntroComplete || (() => {});
     this.onFocusChange = options.onFocusChange || (() => {});
-    this.onReticleUpdate = options.onReticleUpdate || (() => {});
     this.onPhotoFireworksChange = options.onPhotoFireworksChange || (() => {});
     this.playFireworksWithoutPhotos = options.playFireworksWithoutPhotos || (complete => complete());
     this.onFireworkSound = options.onFireworkSound || (() => {});
@@ -117,12 +116,6 @@ export class Experience {
     this.mode = 'TREE';
     this.modeBeforeFocus = 'TREE';
     this.focusedPhotoId = null;
-    this.hoveredPhotoId = null;
-    this.photoFocusFromPinch = false;
-    this.photoReleaseAt = Infinity;
-    this.gesturePerformanceMode = false;
-    this._handAim = new THREE.Vector2();
-    this._reticleVisible = false;
     this.scatterFactor = 0;
     this.countdownElapsed = null;
     this.fireworkCountdown = false;
@@ -163,11 +156,6 @@ export class Experience {
     this.dragging = new Map();
     this.lastPinchDist = 0;
     this.pointerDownMeta = null;
-    this._handDetected = false;
-    this._handSmoothX = null;
-    this._handSmoothY = null;
-    this._handMovingX = false;
-    this._handMovingY = false;
 
     this._tmpVec = new THREE.Vector3();
     this._crownVec = new THREE.Vector3(0, 9.93, 0);
@@ -349,10 +337,10 @@ export class Experience {
     });
   }
 
-  // 开场结束且未开启手势/烟花时，连续 3 秒低于 27 FPS 自动降一档画质
+  // 开场结束且未播放烟花时，连续 3 秒低于 27 FPS 自动降一档画质
   _autoQualityGuard() {
     if (!this._autoQuality || !this.introCompleted || document.hidden) return;
-    if (this.gesturePerformanceMode || this.photoFireworks.playing) {
+    if (this.photoFireworks.playing) {
       this._lowFpsWindows = 0;
       return;
     }
@@ -380,17 +368,10 @@ export class Experience {
     this.cancelCountdown();
     if (mode !== 'FOCUS') {
       this.focusedPhotoId = null;
-      this.hoveredPhotoId = null;
-      this.photoFocusFromPinch = false;
-      this.photoReleaseAt = Infinity;
       this.mode = mode === 'SCATTER' ? 'SCATTER' : 'TREE';
       this.modeBeforeFocus = this.mode;
     } else {
       this.mode = 'FOCUS';
-    }
-    if (this.mode !== 'SCATTER') {
-      this._reticleVisible = false;
-      this.onReticleUpdate({ visible: false });
     }
     this.onFocusChange(this.focusedPhotoId);
     this._emitStatus();
@@ -445,11 +426,7 @@ export class Experience {
     return this.photoWall.pickAtScreenPoint(this.camera, ndcX, ndcY, this.canvas.clientHeight, padding, starDepth);
   }
 
-  resolveHandPhotoAtNDC(ndcX, ndcY) {
-    return this.resolvePhotoAtNDC(ndcX, ndcY, 10);
-  }
-
-  focusPhoto(photoId, fromPinch = false) {
+  focusPhoto(photoId) {
     if (!photoId || !this.photoWall.hasVisiblePhotos() ||
       !this.photoWall.items.some((item) => item.id === photoId)) return false;
     this.photoFireworks.stop();
@@ -457,56 +434,27 @@ export class Experience {
       this.modeBeforeFocus = this.mode;
     }
     this.focusedPhotoId = photoId;
-    this.hoveredPhotoId = null;
-    this._reticleVisible = false;
-    this.photoFocusFromPinch = fromPinch;
-    this.photoReleaseAt = Infinity;
     this.mode = 'FOCUS';
     // 立即刹住相机惯性，让聚焦照片稳稳停在镜头正前方
     this.targetYaw = this.yaw;
     this.targetPitch = this.pitch;
     this.targetDistance = this.distance;
-    this.onReticleUpdate({ visible: false });
     this.onFocusChange(photoId);
     this._emitStatus();
     return true;
   }
 
-  grabNearestPhoto(ndcX = 0, ndcY = 0, strictTarget = false) {
+  grabNearestPhoto(ndcX = 0, ndcY = 0) {
     if (!this.photoWall.hasVisiblePhotos()) return false;
-    let id = null;
-    if (strictTarget) {
-      if (this.mode !== 'SCATTER') return false;
-      const aim = this._reticleVisible ? this._handAim : null;
-      id = aim && this.hoveredPhotoId;
-      if (!id) {
-        this.triggerSparkAtNDC(aim ? aim.x * 2 - 1 : ndcX, aim ? 1 - aim.y * 2 : ndcY);
-        return false;
-      }
-    } else {
-      id = this.photoWall.pickNearestToScreenPoint(this.camera, ndcX, ndcY, this.focusedPhotoId);
-    }
+    const id = this.photoWall.pickNearestToScreenPoint(this.camera, ndcX, ndcY, this.focusedPhotoId);
     if (!id) return false;
-    return this.focusPhoto(id, strictTarget);
-  }
-
-  releasePinchedPhoto() {
-    if (this.mode !== 'FOCUS' || !this.photoFocusFromPinch) return;
-    this.photoFocusFromPinch = false;
-    const flipRemaining = this.photoWall.focusFlipRemaining(this.focusedPhotoId);
-    if (flipRemaining > 0) {
-      this.photoReleaseAt = this.elapsed + flipRemaining + 0.55;
-    } else {
-      this.exitFocus();
-    }
+    return this.focusPhoto(id);
   }
 
   exitFocus(nextMode) {
     if (this.mode !== 'FOCUS' && !this.focusedPhotoId) return;
     const target = nextMode || this.modeBeforeFocus || 'TREE';
     this.focusedPhotoId = null;
-    this.photoFocusFromPinch = false;
-    this.photoReleaseAt = Infinity;
     this.mode = target === 'SCATTER' ? 'SCATTER' : 'TREE';
     this.onFocusChange(null);
     this._emitStatus();
@@ -573,118 +521,6 @@ export class Experience {
     this.sparkBurst.trigger(this._hitPoint, this.targetTheme.sparkColors);
     this.treeParticles.triggerPulse(this._hitPoint);
     this.onSpark(this._hitPoint);
-  }
-
-  applyHandInput(hand, dt) {
-    const showReticle = Boolean(
-      hand?.detected && this.mode === 'SCATTER' && this.photoWall.shouldRender()
-    );
-
-    if (showReticle) {
-      const aim = this._handAim;
-      if (!this._reticleVisible) {
-        aim.set(hand.pointerX, hand.pointerY);
-      } else if (!hand.aimFrozen) {
-        const dx = hand.pointerX - aim.x;
-        const dy = hand.pointerY - aim.y;
-        const distance = Math.hypot(dx * this.canvas.clientWidth, dy * this.canvas.clientHeight);
-        if (distance > 2.5) {
-          const rate = 14 + 8 * clamp((distance - 8) / 48, 0, 1);
-          const step = (1 - Math.exp(-dt * rate)) * (1 - 2.5 / distance);
-          aim.x += dx * step;
-          aim.y += dy * step;
-        }
-      }
-      // 显示和命中共用同一准星坐标，捏合只读取已经显示的锁定结果。
-      const previous = this.hoveredPhotoId;
-      this.hoveredPhotoId = this.resolveHandPhotoAtNDC(aim.x * 2 - 1, 1 - aim.y * 2);
-      if (this.hoveredPhotoId && !previous) {
-        this.targetYaw = this.yaw;
-        this.targetPitch = this.pitch;
-        this.targetDistance = this.distance;
-      }
-      this._reticleVisible = true;
-      this.onReticleUpdate({
-        visible: true,
-        x: aim.x,
-        y: aim.y,
-        locked: Boolean(this.hoveredPhotoId),
-        pinching: Boolean(hand.pinching),
-      });
-    } else {
-      this.hoveredPhotoId = null;
-      this._reticleVisible = false;
-      this.onReticleUpdate({ visible: false });
-    }
-
-    if (!hand || !hand.detected) {
-      this._handDetected = false;
-      this._handSmoothX = null;
-      this._handSmoothY = null;
-      this._handMovingX = false;
-      this._handMovingY = false;
-      return;
-    }
-    this._handDetected = true;
-    // 瞄准和捏合期间暂停手势带动的镜头旋转与缩放，并同步锚点避免松手跳变。
-    if (this.mode === 'FOCUS' || hand.pinching || (showReticle && (hand.aimFrozen || this.hoveredPhotoId))) {
-      this._handSmoothX = hand.x;
-      this._handSmoothY = hand.y;
-      this._handMovingX = false;
-      this._handMovingY = false;
-      return;
-    }
-    if (this._handSmoothX == null || this._handSmoothY == null) {
-      this._handSmoothX = hand.x;
-      this._handSmoothY = hand.y;
-      this._handMovingX = false;
-      this._handMovingY = false;
-    } else {
-      const startDead = 0.016;
-      const stopDead = 0.002;
-      const yawGain = 2.72;
-      const pitchGain = 0.98;
-      const follow = 1 - Math.exp(-dt * 18);
-
-      const diffX = hand.x - this._handSmoothX;
-      if (!this._handMovingX && Math.abs(diffX) > startDead) {
-        this._handMovingX = true;
-      }
-      if (this._handMovingX) {
-        if (Math.abs(diffX) <= stopDead) {
-          this._handSmoothX = hand.x;
-          this._handMovingX = false;
-        } else {
-          const stepX = clamp(diffX * follow, -0.25, 0.25);
-          this._handSmoothX += stepX;
-          this.targetYaw -= stepX * yawGain;
-        }
-      }
-
-      const diffY = hand.y - this._handSmoothY;
-      if (!this._handMovingY && Math.abs(diffY) > startDead) {
-        this._handMovingY = true;
-      }
-      if (this._handMovingY) {
-        if (Math.abs(diffY) <= stopDead) {
-          this._handSmoothY = hand.y;
-          this._handMovingY = false;
-        } else {
-          const stepY = clamp(diffY * follow, -0.25, 0.25);
-          this._handSmoothY += stepY;
-          this.targetPitch = clamp(this.targetPitch + stepY * pitchGain, -0.08, 1.12);
-        }
-      }
-    }
-    if (hand.zoomFactor !== null && hand.zoomFactor !== undefined && this.mode !== 'FOCUS') {
-      const desiredDist = 33.5 - hand.zoomFactor * (33.5 - 16.0);
-      const zoomDamp = 1 - Math.exp(-dt * 4.5);
-      this.targetDistance = clamp(
-        this.targetDistance + (desiredDist - this.targetDistance) * zoomDamp,
-        12,
-        36
-      );
-    }
   }
 
   captureTreePosterFrame() {
@@ -829,13 +665,6 @@ export class Experience {
     this.camera.lookAt(0, targetY, 0);
   }
 
-  setGesturePerformanceMode(active) {
-    const next = Boolean(active);
-    if (this.gesturePerformanceMode === next) return;
-    this.gesturePerformanceMode = next;
-    this._resize();
-  }
-
   _resize() {
     const cssW = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const cssH = Math.max(1, this.canvas.clientHeight || window.innerHeight);
@@ -843,10 +672,6 @@ export class Experience {
     const preset = QUALITY_PRESETS[this.quality] || QUALITY_PRESETS.medium;
     let dpr = Math.min(window.devicePixelRatio || 1, this.mobile ? Math.min(1.2, preset.maxDpr) : preset.maxDpr);
     let maxDim = this.mobile ? 960 : preset.maxDim;
-    if (this.gesturePerformanceMode) {
-      dpr = Math.min(dpr, this.mobile ? 0.95 : 1.15);
-      maxDim = Math.min(maxDim, this.mobile ? 760 : 1280);
-    }
 
     let w = Math.max(1, Math.round(cssW * dpr));
     let h = Math.max(1, Math.round(cssH * dpr));
@@ -1031,7 +856,6 @@ export class Experience {
       const dt = this.lastTs ? Math.min((now - this.lastTs) / 1000, 0.08) : 0.016;
       this.lastTs = now;
       this.elapsed += dt;
-      if (this.elapsed >= this.photoReleaseAt) this.exitFocus();
 
       // 开场生长动画推进
       if (this.introProgress < 1) {
@@ -1053,7 +877,7 @@ export class Experience {
         }
       }
 
-      if (!this.dragging.size && !this._handDetected && this.autoRotate && this.mode !== 'FOCUS' && !this.hoveredPhotoId) {
+      if (!this.dragging.size && this.autoRotate && this.mode !== 'FOCUS') {
         const rotSpeed = this.mode === 'SCATTER' ? 0.045 : 0.08;
         this.targetYaw += dt * rotSpeed;
       }
@@ -1091,7 +915,7 @@ export class Experience {
         this.focusedPhotoId,
         this.scatterFactor,
         this.introProgress,
-        this.hoveredPhotoId
+        null
       );
       this._renderFrame();
       if (!this._firstFrameRendered) {

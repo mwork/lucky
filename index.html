@@ -9,6 +9,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="referrer" content="no-referrer" />
   <title>Lucky Chen</title>
+  <style>html,body{margin:0;background:#040306;color:#f9f4ee}body{overflow:hidden}</style>
+  <link rel="stylesheet" href="/src/style.css" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/long-cang/index.css" media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/great-vibes/index.css" media="print" onload="this.media='all'" />
@@ -17,14 +19,10 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/great-vibes/index.css" />
   </noscript>
 </head>
-<body class="intro-pending">
+<body class="intro-pending toolbar-hidden">
   <canvas id="scene" aria-label="3D 星河粒子圣诞树交互画布" tabindex="0"></canvas>
 
   <div id="focus-stage" class="focus-stage" aria-hidden="true">
-    <i class="focus-corner focus-corner-tl"></i>
-    <i class="focus-corner focus-corner-tr"></i>
-    <i class="focus-corner focus-corner-bl"></i>
-    <i class="focus-corner focus-corner-br"></i>
     <span class="focus-stage-label">轻点任意处返回星河</span>
   </div>
 
@@ -44,8 +42,8 @@
       <section class="panel-section">
         <div class="panel-label">场景</div>
         <div class="panel-actions">
-          <button id="btn-mode" class="tool-btn" title="切换圣诞树与星云散开 (X)" aria-label="切换树形或星云模式">
-            <span id="mode-label">星云散开</span>
+          <button id="btn-mode" class="tool-btn" title="切换圣诞树与星云 (X)" aria-label="切换树形或星云模式">
+            <span id="mode-label">星云</span>
           </button>
           <button id="btn-photo-fireworks" class="tool-btn" type="button" aria-pressed="false">烟花秀</button>
           <button id="btn-replay" class="tool-btn" title="重播开场动画 (I)" aria-label="重播开场动画">✦ 重播开场</button>
@@ -75,9 +73,9 @@
       <section class="panel-section">
         <div class="panel-label">互动</div>
         <div class="panel-actions">
-          <button id="btn-cam" class="tool-btn cam-btn" title="开启摄像头手势交互" aria-label="开启或关闭手势控制">
-            <span class="cam-dot" aria-hidden="true"></span>
-            <span>手势</span>
+          <button id="btn-voice" class="tool-btn voice-btn" type="button" title="开启语音交互" aria-label="开启或关闭语音控制" aria-pressed="false">
+            <span class="voice-dot" aria-hidden="true"></span>
+            <span>语音</span>
           </button>
           <button id="btn-photos" class="tool-btn" title="管理交互照片挂件 (G)" aria-label="管理照片挂件">
             <span>照片</span>
@@ -142,55 +140,24 @@
       </div>
   </div>
 
-  <div id="hand-reticle" class="hand-reticle hidden" aria-hidden="true"></div>
-
-  <aside id="cam-hud" class="cam-hud hidden" aria-live="polite">
-    <div class="cam-hud-header">
-      <span class="cam-hud-title">手势交互</span>
-      <div class="cam-hud-actions">
-        <button id="btn-cam-collapse" class="cam-close cam-collapse-btn" title="收起或展开摄像头画面" aria-label="收起摄像头画面">收起</button>
-        <button id="btn-cam-close" class="cam-close" title="关闭摄像头" aria-label="关闭摄像头">×</button>
-      </div>
+  <aside id="voice-hud" class="voice-hud hidden" aria-live="polite">
+    <div class="voice-hud-header">
+      <span class="voice-hud-title">语音控制</span>
+      <button id="btn-voice-close" class="cam-close" type="button" title="关闭语音" aria-label="关闭语音">×</button>
     </div>
-    <div class="cam-preview-wrap">
-      <video id="webcam-video" playsinline muted></video>
-      <canvas id="webcam-canvas" width="208" height="156"></canvas>
+    <div class="voice-status-row">
+      <span class="voice-mic" aria-hidden="true"></span>
+      <div id="voice-status" class="voice-status">正在启动…</div>
     </div>
-    <div id="gesture-badge" class="gesture-badge">准备中…</div>
-    <div id="cam-progress" class="cam-progress hidden" aria-hidden="true">
-      <div id="cam-progress-bar" class="cam-progress-bar"></div>
-    </div>
-    <div id="cam-error" class="cam-error hidden"></div>
-    <div class="gesture-legend">
-      <span>✊ 聚树</span>
-      <span>🖐 星云</span>
-      <span>🤏 抓照/星光</span>
-      <span>👋 旋转/远近缩放</span>
-      <span class="gesture-fireworks">
-        3 → 2 → 1 · 烟花秀<br>
-        <svg width="90" height="24" viewBox="0 0 90 24" role="img" aria-label="用同一只手伸出食指、中指和无名指，再依次收起无名指、中指">
-          <defs>
-            <g id="fireworks-hand-palm">
-              <path fill="#e8bf70" d="M4 11.5c-1.4.1-2.5 1.2-2.5 2.7 0 .8.3 1.5.8 2.1l3.1 3.6c1.3 1.5 2.6 2.1 4.8 2.1h3.6c3.7 0 6.2-2.7 6.2-6.2V13c0-1.5-1.1-2.6-2.6-2.6H7.6c-1 0-1.8.6-2.2 1.4-.4-.2-.9-.3-1.4-.3Z"/>
-              <path fill="none" stroke="#946529" stroke-linecap="round" d="M5.4 11.8 8 14.4c.6.6 1.6.8 2.4.5l1.8-.7"/>
-            </g>
-            <path id="fireworks-hand-index" d="M7 12 6.4 5.5"/>
-            <path id="fireworks-hand-middle" d="M11 12V3.5"/>
-          </defs>
-          <g fill="none" stroke="#e8bf70" stroke-width="3.2" stroke-linecap="round">
-            <use href="#fireworks-hand-index"/>
-            <use href="#fireworks-hand-middle"/>
-            <path d="M15 12l.6-6.5"/>
-            <use href="#fireworks-hand-index" x="34"/>
-            <use href="#fireworks-hand-middle" x="34"/>
-            <use href="#fireworks-hand-index" x="68"/>
-          </g>
-          <use href="#fireworks-hand-palm"/>
-          <use href="#fireworks-hand-palm" x="34"/>
-          <use href="#fireworks-hand-palm" x="68"/>
-          <path d="M24 12h7m-3-3 3 3-3 3m30-3h7m-3-3 3 3-3 3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </span>
+    <div id="voice-heard" class="voice-heard"></div>
+    <p id="voice-error" class="voice-error hidden" role="alert"></p>
+    <div class="voice-legend">
+      <span>“圣诞树” / “星云”</span>
+      <span>“放烟花” / “停止烟花”</span>
+      <span>“换主题” / “重置视角”</span>
+      <span>“切歌” / “暂停音乐”</span>
+      <span>“重播开场” / “继续旋转”</span>
+      <span>“打开照片” / “编辑祝福”</span>
     </div>
   </aside>
 
@@ -210,7 +177,7 @@
       </div>
       <p id="photo-modal-status" class="photo-modal-tip hidden" role="status"></p>
       <div id="photo-grid" class="photo-grid"></div>
-      <p class="photo-modal-tip">张掌或切换「星云散开」查看照片。捏住可放大，松手放回。也可以点击照片打开，再点击画布返回。</p>
+      <p class="photo-modal-tip">点击照片可聚焦观赏，再次点击画布返回。也可以在「星云」模式或通过设置中的「照片」管理挂件。</p>
     </div>
   </div>
 
@@ -232,8 +199,8 @@
         <button id="btn-blessing-close" class="cam-close" aria-label="关闭祝福编辑">×</button>
       </div>
       <label class="blessing-field">
-        <span>祝福正文（每行一句）</span>
-        <textarea id="input-blessing-body" class="blessing-textarea" rows="6" placeholder="每行一句，留空则由 API 自动获取"></textarea>
+        <span>祝福正文（每行一句，可用 中文 | English 写中英对照）</span>
+        <textarea id="input-blessing-body" class="blessing-textarea" rows="6" placeholder="每行一句，中英文用 | 分隔，留空则由 API 自动获取"></textarea>
       </label>
       <p id="blessing-api-status" class="photo-modal-tip hidden" role="status"></p>
       <div class="blessing-firework-fields">

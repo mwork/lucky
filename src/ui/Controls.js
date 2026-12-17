@@ -4,7 +4,8 @@ import { MAX_SHARE_PHOTOS, treeShareUrl } from '../storage/TreeShare.js';
 import { TreeShareDialog } from './TreeShareDialog.js';
 import { BlessingFinale } from './BlessingFinale.js';
 import { getAutoBlessingLines } from './BlessingApi.js';
-import { pickRandomBlessingLines } from '../config/blessing-library.js';
+import { pickRandomBlessingLines, isLegacyChineseLibraryBlessing } from '../config/blessing-library.js';
+import { parseBlessingLine } from '../config/blessing-format.js';
 import {
   getFullscreenElement,
   isFullscreenSupported,
@@ -13,7 +14,7 @@ import {
 } from './MobileLandscape.js';
 
 const GREETING_STORAGE_KEY = 'galaxy_tree_greeting';
-const GREETING_POS_STORAGE_KEY = 'galaxy_tree_greeting_pos_v3';
+const GREETING_POS_STORAGE_KEY = 'galaxy_tree_greeting_pos_v4';
 // 桌面歌词：每行祝福语的显示时长（毫秒），到时切换下一行并循环
 const POETRY_LINE_MS = 3000;
 const BLESSING_STORAGE_KEY = 'galaxy_tree_blessing';
@@ -54,9 +55,9 @@ const LEGACY_BLESSING = {
 };
 
 export class Controls {
-  constructor({ experience, handController, photoStore, sharedTree, sound = null, onOpeningPlaybackChange }) {
+  constructor({ experience, voiceController, photoStore, sharedTree, sound = null, onOpeningPlaybackChange }) {
     this.experience = experience;
-    this.handController = handController;
+    this.voiceController = voiceController;
     this.photoStore = photoStore;
     this.sound = sound;
     this.shared = Boolean(sharedTree);
@@ -72,7 +73,7 @@ export class Controls {
     this.modeLabel = document.getElementById('mode-label');
     this.themeGroup = document.getElementById('theme-group');
     this.selectQuality = document.getElementById('select-quality');
-    this.btnCam = document.getElementById('btn-cam');
+    this.btnVoice = document.getElementById('btn-voice');
     this.btnPhotos = document.getElementById('btn-photos');
     this.photoBadge = document.getElementById('photo-badge');
     this.btnBlessing = document.getElementById('btn-blessing');
@@ -84,7 +85,7 @@ export class Controls {
     this.soundLabel = document.getElementById('sound-label');
     this.trackNameEl = document.getElementById('track-name');
     this.btnMusicNext = document.getElementById('btn-music-next');
-    this.toolbarHidden = false;
+    this.toolbarHidden = true;
 
     this.photoInput = document.getElementById('photo-input');
     this.photoModal = document.getElementById('photo-modal');
@@ -95,16 +96,11 @@ export class Controls {
     this.btnPhotoClear = document.getElementById('btn-photo-clear');
     this.photoGrid = document.getElementById('photo-grid');
 
-    this.camHud = document.getElementById('cam-hud');
-    this.handReticle = document.getElementById('hand-reticle');
-    this.btnCamCollapse = document.getElementById('btn-cam-collapse');
-    this.btnCamClose = document.getElementById('btn-cam-close');
-    this.camCollapsed = false;
-    this._lastReticle = { visible: false, px: -1, py: -1, locked: false, pinching: false };
-    this.gestureBadge = document.getElementById('gesture-badge');
-    this.camProgress = document.getElementById('cam-progress');
-    this.camProgressBar = document.getElementById('cam-progress-bar');
-    this.camError = document.getElementById('cam-error');
+    this.voiceHud = document.getElementById('voice-hud');
+    this.btnVoiceClose = document.getElementById('btn-voice-close');
+    this.voiceStatus = document.getElementById('voice-status');
+    this.voiceHeard = document.getElementById('voice-heard');
+    this.voiceError = document.getElementById('voice-error');
     this.statusEl = document.getElementById('status');
     this.hintEl = document.getElementById('hint');
 
@@ -192,10 +188,11 @@ export class Controls {
           ? parsed.lines.filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim())
           : [];
         const joined = lines.join('\n');
-        // 旧版默认文案，或等于当前静态默认的，都视为「没有自定义」→ 交给 API 自动获取
+        // 旧版默认文案、旧版纯中文祝福库文案，或等于当前静态默认的，都视为「没有自定义」→ 交给自动获取
         const isLegacyDefault = (to === LEGACY_BLESSING.to && joined === LEGACY_BLESSING.lines.join('\n'))
           || joined === LEGACY_DEFAULT_LINES.join('\n')
-          || joined === DEFAULT_BLESSING.lines.join('\n');
+          || joined === DEFAULT_BLESSING.lines.join('\n')
+          || isLegacyChineseLibraryBlessing(lines);
         const auto = parsed?.auto === true || !lines.length || isLegacyDefault;
         return {
           to: auto ? DEFAULT_BLESSING.to : to,
@@ -247,8 +244,11 @@ export class Controls {
 
   _getBlessingChars(blessing = this.blessing) {
     const text = [blessing?.to, ...(blessing?.lines || []), blessing?.sender, blessing?.fireworkText || '愿星光常伴左右']
-      .join('').replace(/\s+/g, '');
-    return Array.from(new Set(text));
+      .map((item) => parseBlessingLine(item).zh)
+      .join('')
+      .replace(/\s+/g, '');
+    // 仅预加载中文字形（Long Cang），英文对照走衬线字体
+    return Array.from(new Set(text)).filter((ch) => /[\u4e00-\u9fff]/.test(ch));
   }
 
   _preloadBlessingFonts(blessing = this.blessing) {
@@ -392,7 +392,19 @@ export class Controls {
       if (index === 0) this._setOpeningPlaying(false);
       const lineDiv = document.createElement('div');
       lineDiv.className = 'poetry-line';
-      lineDiv.textContent = lines[index];
+      const { zh, en } = parseBlessingLine(lines[index]);
+      if (en) {
+        const zhEl = document.createElement('span');
+        zhEl.className = 'poetry-line-zh';
+        zhEl.textContent = zh;
+        const enEl = document.createElement('span');
+        enEl.className = 'poetry-line-en';
+        enEl.textContent = en;
+        lineDiv.appendChild(zhEl);
+        lineDiv.appendChild(enEl);
+      } else {
+        lineDiv.textContent = zh;
+      }
       this.poetryLinesEl.replaceChildren(lineDiv);
       index += 1;
       if (index < lines.length) {
@@ -510,9 +522,7 @@ export class Controls {
       btn.setAttribute('aria-label', `切换${theme.name}主题`);
       btn.dataset.themeId = id;
       btn.addEventListener('click', () => {
-        this.experience.setTheme(id);
-        this.applyThemeUI(id);
-        this.sound?.playSfx('theme');
+        this._selectTheme(id);
       });
       this.themeGroup.appendChild(btn);
       this.themeButtons.set(id, btn);
@@ -598,7 +608,7 @@ export class Controls {
     if (hideGreeting && this.openingPlaying) {
       this.cancelIntroPoetry();
     }
-    this.modeLabel.textContent = isScatter ? '聚合成树' : '星云散开';
+    this.modeLabel.textContent = isScatter ? '圣诞树' : '星云';
     this.btnMode.classList.toggle('active', hideGreeting);
   }
 
@@ -738,96 +748,135 @@ export class Controls {
     this.photoModal.classList.add('hidden');
   }
 
-  setCamCollapsed(collapsed) {
-    this.camCollapsed = Boolean(collapsed);
-    this.camHud?.classList.toggle('is-collapsed', this.camCollapsed);
-    this.handController?.setPreviewVisible(!this.camCollapsed);
-    if (this.btnCamCollapse) {
-      this.btnCamCollapse.textContent = this.camCollapsed ? '展开' : '收起';
-      this.btnCamCollapse.setAttribute('aria-label', this.camCollapsed ? '展开摄像头画面' : '收起摄像头画面');
-    }
-  }
-
-  handleCamState({ active, loading, message, error, progress }) {
+  handleVoiceState({ active, loading, message, error }) {
     const isActive = Boolean(active);
-    this.btnCam.classList.toggle('active', isActive);
-    document.body.classList.toggle('gesture-active', isActive);
-    this.experience.setGesturePerformanceMode(isActive);
-    if (isActive) {
-      this.handController?.setPreviewVisible(!this.camCollapsed);
-    } else {
-      this.updateReticle({ visible: false });
+    this.btnVoice?.classList.toggle('active', isActive);
+    this.btnVoice?.setAttribute('aria-pressed', String(isActive));
+    document.body.classList.toggle('voice-active', isActive);
+    const visible = Boolean(active || loading || error);
+    this.voiceHud?.classList.toggle('hidden', !visible);
+    if (!visible && this.voiceHeard) this.voiceHeard.textContent = '';
+    if (this.voiceStatus) {
+      this.voiceStatus.textContent = message
+        || (error ? '语音不可用' : isActive ? '正在聆听，请说指令' : loading ? '正在启动…' : '');
     }
-    if (active || loading || error) {
-      this.camHud.classList.remove('hidden');
-    } else {
-      this.camHud.classList.add('hidden');
+    if (this.voiceError) {
+      this.voiceError.textContent = error || '';
+      this.voiceError.classList.toggle('hidden', !error);
     }
-    if (this.camProgress && this.camProgressBar) {
-      if (loading && typeof progress === 'number') {
-        this.camProgress.classList.remove('hidden');
-        this.camProgressBar.style.width = `${Math.max(4, Math.min(100, progress))}%`;
-      } else {
-        this.camProgress.classList.add('hidden');
-        this.camProgressBar.style.width = '0%';
+  }
+
+  handleVoiceTranscript({ text } = {}) {
+    if (!this.voiceHeard) return;
+    this.voiceHeard.textContent = text ? `听到：“${text}”` : '';
+  }
+
+  handleVoiceCommand(command = {}) {
+    const { id, themeId, label } = command;
+    switch (id) {
+      case 'stop-voice':
+        this.voiceController?.stop();
+        return;
+      case 'mode-tree':
+      case 'mode-scatter': {
+        const mode = id === 'mode-tree' ? 'TREE' : 'SCATTER';
+        if (this.experience.mode !== mode) {
+          this.experience.setMode(mode);
+          this.syncModeUI();
+          this.sound?.playSfx(mode === 'SCATTER' ? 'explode' : 'gather');
+        }
+        break;
       }
+      case 'fireworks':
+        this.startFireworks();
+        break;
+      case 'stop-fireworks':
+        this._stopFireworks();
+        break;
+      case 'pause-rotate':
+        this.experience.setAutoRotate(false);
+        this.syncRotateUI();
+        break;
+      case 'start-rotate':
+        this.experience.setAutoRotate(true);
+        this.syncRotateUI();
+        break;
+      case 'toggle-rotate':
+        this.experience.setAutoRotate(!this.experience.autoRotate);
+        this.syncRotateUI();
+        break;
+      case 'reset-view': {
+        const prevMode = this.experience.mode;
+        this.experience.resetView();
+        this.syncModeUI();
+        if (prevMode !== 'TREE') this.sound?.playSfx('gather');
+        break;
+      }
+      case 'replay-intro':
+        this.experience.replayIntro();
+        this.syncModeUI();
+        break;
+      case 'next-track':
+        this._switchTrack();
+        break;
+      case 'music-off':
+        if (this.sound?.isPlaying) this.sound.toggle();
+        break;
+      case 'music-on':
+        if (this.sound && !this.sound.isPlaying) this.sound.toggle();
+        break;
+      case 'music-toggle':
+        this.sound?.toggle();
+        break;
+      case 'close-photos':
+        this.closePhotoModal();
+        break;
+      case 'open-photos':
+        this.openPhotoModal();
+        break;
+      case 'open-blessing':
+        this.openBlessingModal();
+        break;
+      case 'theme':
+        if (themeId) this._selectTheme(themeId);
+        break;
+      case 'next-theme':
+        this._cycleTheme();
+        break;
+      default:
+        return;
     }
-    if (error) {
-      this.setCamCollapsed(false);
-      this.camError.textContent = error;
-      this.camError.classList.remove('hidden');
-      this.gestureBadge.textContent = '手势不可用';
-      this.gestureBadge.classList.remove('active');
-    } else {
-      this.camError.classList.add('hidden');
-      if (message) {
-        this.gestureBadge.textContent = message;
+    if (this.voiceStatus && this.voiceController?.enabled) {
+      this.voiceStatus.textContent = `已执行：${label} · 继续说指令`;
+    }
+  }
+
+  _stopFireworks() {
+    if (this.experience.photoFireworks.playing) {
+      this.experience.photoFireworks.stop();
+    }
+    if (this.experience.fireworkCountdown) this.experience.cancelCountdown();
+    if (this.plainFireworksActive) {
+      this.plainFireworksActive = false;
+      this.finale.cancel();
+      if (this.experience.mode !== 'TREE') {
+        this.experience.setMode('TREE');
+        this.syncModeUI();
       }
     }
   }
 
-  handleGestureLabel(text, detected) {
-    this.gestureBadge.textContent = text;
-    this.gestureBadge.classList.toggle('active', Boolean(detected));
-    if (!detected) {
-      this.updateReticle({ visible: false });
-    }
+  _selectTheme(themeId) {
+    if (!THEMES[themeId]) return;
+    this.experience.setTheme(themeId);
+    this.applyThemeUI(themeId);
+    this.sound?.playSfx('theme');
   }
 
-  updateReticle({ visible, x = 0.5, y = 0.5, locked = false, pinching = false }) {
-    if (!this.handReticle) return;
-    const prev = this._lastReticle;
-    if (!visible) {
-      if (!prev.visible) return;
-      prev.visible = false;
-      prev.locked = false;
-      prev.pinching = false;
-      this.handReticle.classList.add('hidden');
-      this.handReticle.classList.remove('is-locked', 'is-pinching');
-      return;
-    }
-
-    if (!prev.visible) {
-      this.handReticle.classList.remove('hidden');
-    }
-    const nextLocked = Boolean(locked);
-    if (nextLocked !== prev.locked) {
-      this.handReticle.classList.toggle('is-locked', nextLocked);
-      prev.locked = nextLocked;
-    }
-    const nextPinching = Boolean(pinching);
-    if (nextPinching !== prev.pinching) {
-      this.handReticle.classList.toggle('is-pinching', nextPinching);
-      prev.pinching = nextPinching;
-    }
-    const px = (x * this.viewportW).toFixed(1);
-    const py = (y * this.viewportH).toFixed(1);
-    if (!prev.visible || px !== prev.px || py !== prev.py) {
-      this.handReticle.style.translate = `calc(${px}px - 50%) calc(${py}px - 50%)`;
-      prev.px = px;
-      prev.py = py;
-    }
-    prev.visible = true;
+  _cycleTheme() {
+    const index = THEME_ORDER.indexOf(this.experience.themeId);
+    const nextId = THEME_ORDER[(index + 1) % THEME_ORDER.length];
+    this._selectTheme(nextId);
   }
 
   _beginEditGreeting() {
@@ -965,16 +1014,12 @@ export class Controls {
       this.experience.setQuality(e.target.value);
     });
 
-    this.btnCam.addEventListener('click', () => {
-      this.handController.toggle();
+    this.btnVoice?.addEventListener('click', () => {
+      this.voiceController?.toggle();
     });
 
-    this.btnCamCollapse?.addEventListener('click', () => {
-      this.setCamCollapsed(!this.camCollapsed);
-    });
-
-    this.btnCamClose.addEventListener('click', () => {
-      this.handController.stop();
+    this.btnVoiceClose?.addEventListener('click', () => {
+      this.voiceController?.stop();
     });
 
     this.btnPhotos?.addEventListener('click', () => this.openPhotoModal());
@@ -1113,7 +1158,7 @@ export class Controls {
       const t = e.target;
       if (this.toolbarHidden) {
         if (document.body.classList.contains('intro-pending')) return;
-        if (t.closest('.photo-modal, .tree-share-dialog, .cam-hud, .greeting, .intro-poetry, .landscape-toggle')) return;
+        if (t.closest('.photo-modal, .tree-share-dialog, .voice-hud, .greeting, .intro-poetry, .landscape-toggle')) return;
         const w = this.experience.canvas.clientWidth || window.innerWidth;
         if (e.clientX >= w - 96 && e.clientY <= 96) {
           this.setToolbarHidden(false);
@@ -1121,7 +1166,7 @@ export class Controls {
         return;
       }
       if (toolbarEl.contains(t) || this.btnToolbarShow.contains(t)) return;
-      if (t.closest('.photo-modal, .tree-share-dialog, .cam-hud, .greeting, .greeting-tip, .intro-poetry')) return;
+      if (t.closest('.photo-modal, .tree-share-dialog, .voice-hud, .greeting, .greeting-tip, .intro-poetry')) return;
       this.setToolbarHidden(true);
     }, true);
     this.btnSound?.addEventListener('click', () => this.sound?.toggle());

@@ -175,6 +175,19 @@ test('祝福按行过滤空行，首行出现后结束开场播放状态，播�
   assert.deepEqual(playback, [true, false]);
 });
 
+test('中英对照祝福在中文下方渲染英文小字', async (t) => {
+  const controls = mockOpening(t);
+  controls.blessing = { to: '', lines: ['愿你眼里有光。 | May your eyes hold light.'] };
+  await controls.playIntroPoetry();
+
+  const line = controls.poetryLinesEl.children[0];
+  assert.equal(line.children.length, 2);
+  assert.equal(line.children[0].className, 'poetry-line-zh');
+  assert.equal(line.children[0].textContent, '愿你眼里有光。');
+  assert.equal(line.children[1].className, 'poetry-line-en');
+  assert.equal(line.children[1].textContent, 'May your eyes hold light.');
+});
+
 test('取消开场会停止逐行播放并清空祝福', async (t) => {
   const controls = mockOpening(t);
   const playback = [];
