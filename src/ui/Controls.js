@@ -11,7 +11,7 @@ import {
 } from './MobileLandscape.js';
 
 const GREETING_STORAGE_KEY = 'galaxy_tree_greeting';
-const GREETING_POS_STORAGE_KEY = 'galaxy_tree_greeting_pos';
+const GREETING_POS_STORAGE_KEY = 'galaxy_tree_greeting_pos_v2';
 // 逐字打印完成后，祝福语在屏幕上的停留时长（毫秒）
 const POETRY_HOLD_MS = 8000;
 const BLESSING_STORAGE_KEY = 'galaxy_tree_blessing';
