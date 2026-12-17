@@ -10,6 +10,7 @@ const smoothstep = (a, b, x) => {
 const GOLDEN_ANGLE = 2.399963229728653;
 const TURN = Math.PI * 2;
 const FLIP_SECONDS = 1.20;
+const FOCUS_SPARK_COUNT = 7;
 
 /**
  * 3D 照片挂件墙：
@@ -48,6 +49,13 @@ export class PhotoWall {
     this.sharedFrameTex = this._createLuminousRingTexture();
     this.sharedRimGeom = new THREE.CylinderGeometry(0.505, 0.505, 0.038, 64, 1, true);
     this.sharedRimGeom.rotateX(Math.PI / 2);
+    this.sharedHaloGeom = new THREE.PlaneGeometry(this.frameSize * 2.8, this.frameSize * 2.8);
+    this.sharedOrbitGeom = new THREE.PlaneGeometry(this.frameSize * 1.85, this.frameSize * 1.85);
+    this.sharedSweepGeom = new THREE.CircleGeometry(this.photoRadius, 64);
+    this.sharedHaloTex = this._createFocusHaloTexture();
+    this.sharedOrbitTex = this._createFocusOrbitTexture();
+    this.sharedSweepTex = this._createFocusSweepTexture();
+    this.sharedSparkTex = this._createFocusSparkTexture();
     this._sortList = [];
     this._layoutList = [];
   }
@@ -157,6 +165,100 @@ export class PhotoWall {
     return frameTex;
   }
 
+  _createFocusHaloTexture() {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d', { colorSpace: 'srgb' }) || c.getContext('2d');
+    const cx = size * 0.5;
+    const glow = ctx.createRadialGradient(cx, cx, size * 0.13, cx, cx, size * 0.5);
+    glow.addColorStop(0, 'rgba(255, 238, 198, 0)');
+    glow.addColorStop(0.42, 'rgba(255, 228, 168, 0)');
+    glow.addColorStop(0.57, 'rgba(255, 216, 146, 0.42)');
+    glow.addColorStop(0.72, 'rgba(255, 193, 108, 0.12)');
+    glow.addColorStop(1, 'rgba(255, 184, 92, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  _createFocusOrbitTexture() {
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d', { colorSpace: 'srgb' }) || c.getContext('2d');
+    const cx = size * 0.5;
+    ctx.save();
+    ctx.translate(cx, cx);
+    ctx.strokeStyle = 'rgba(255, 232, 184, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([24, 32]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 186, 0, TURN);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 206, 133, 0.52)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([3, 20]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 218, 0, TURN);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(255, 240, 205, 0.75)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TURN;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 202, Math.sin(a) * 202);
+      ctx.lineTo(Math.cos(a) * 212, Math.sin(a) * 212);
+      ctx.stroke();
+    }
+    ctx.restore();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  _createFocusSweepTexture() {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d', { colorSpace: 'srgb' }) || c.getContext('2d');
+    const sweep = ctx.createLinearGradient(0, 0, size, 0);
+    sweep.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    sweep.addColorStop(0.34, 'rgba(255, 246, 222, 0)');
+    sweep.addColorStop(0.48, 'rgba(255, 248, 228, 0.78)');
+    sweep.addColorStop(0.55, 'rgba(255, 236, 199, 0.24)');
+    sweep.addColorStop(0.68, 'rgba(255, 236, 199, 0)');
+    sweep.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = sweep;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    return tex;
+  }
+
+  _createFocusSparkTexture() {
+    const size = 64;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d', { colorSpace: 'srgb' }) || c.getContext('2d');
+    const cx = size * 0.5;
+    const glow = ctx.createRadialGradient(cx, cx, 0, cx, cx, cx);
+    glow.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    glow.addColorStop(0.18, 'rgba(255, 240, 205, 0.95)');
+    glow.addColorStop(0.46, 'rgba(255, 205, 128, 0.36)');
+    glow.addColorStop(1, 'rgba(255, 196, 110, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   addPhoto({ id, dataUrl }) {
     if (this.items.some((it) => it.id === id)) return;
 
@@ -231,6 +333,73 @@ export class PhotoWall {
 
     coin.add(rim, frameMesh, back, photoMesh);
     cardGroup.add(coin);
+
+    // 聚焦特效：独立于翻转的 coin，始终正对镜头，避免跟着翻面一起消失。
+    const focusFx = new THREE.Group();
+    const haloMat = new THREE.MeshBasicMaterial({
+      map: this.sharedHaloTex,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false,
+      toneMapped: false,
+    });
+    const halo = new THREE.Mesh(this.sharedHaloGeom, haloMat);
+    halo.position.z = -0.05;
+
+    const orbitMat = new THREE.MeshBasicMaterial({
+      map: this.sharedOrbitTex,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false,
+      toneMapped: false,
+    });
+    const orbit = new THREE.Mesh(this.sharedOrbitGeom, orbitMat);
+
+    const sweepTex = this.sharedSweepTex.clone();
+    sweepTex.wrapS = THREE.RepeatWrapping;
+    sweepTex.needsUpdate = true;
+    const sweepMat = new THREE.MeshBasicMaterial({
+      map: sweepTex,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: true,
+      toneMapped: false,
+      side: THREE.FrontSide,
+    });
+    const sweep = new THREE.Mesh(this.sharedSweepGeom, sweepMat);
+    sweep.rotation.z = -0.62;
+    sweep.position.z = 0.032;
+
+    const sparkMat = new THREE.SpriteMaterial({
+      map: this.sharedSparkTex,
+      color: '#ffe6b4',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false,
+      toneMapped: false,
+    });
+    const sparks = new THREE.Group();
+    for (let i = 0; i < FOCUS_SPARK_COUNT; i++) {
+      const spark = new THREE.Sprite(sparkMat);
+      const a = (i / FOCUS_SPARK_COUNT) * TURN;
+      const r = 0.86 + (i % 2) * 0.12;
+      spark.position.set(Math.cos(a) * r, Math.sin(a) * r, 0.01);
+      const size = i % 3 === 0 ? 0.16 : 0.10;
+      spark.scale.set(size, size, 1);
+      sparks.add(spark);
+    }
+
+    focusFx.add(halo, orbit, sweep, sparks);
+    focusFx.visible = false;
+    cardGroup.add(focusFx);
     this.group.add(cardGroup);
 
     const seed = (this.items.length * 1.618 + 0.37) % 1;
@@ -260,6 +429,19 @@ export class PhotoWall {
       isFocused: false,
       flipTime: FLIP_SECONDS,
       flipStart: 0,
+      flipStartScale: 1,
+      flipStartTiltX: 0,
+      flipStartRollZ: 0,
+      focusFx,
+      haloMat,
+      halo,
+      orbitMat,
+      orbit,
+      sweepMat,
+      sweepTex,
+      sweep,
+      sparkMat,
+      sparks,
       currentOpacity: 0,
       sortDepth: 0,
     });
@@ -288,6 +470,11 @@ export class PhotoWall {
     item.photoMat.dispose();
     item.frameMat.dispose();
     item.metal.dispose();
+    item.haloMat.dispose();
+    item.orbitMat.dispose();
+    item.sweepMat.dispose();
+    item.sweepTex.dispose();
+    item.sparkMat.dispose();
   }
 
   _relayout() {
@@ -461,6 +648,8 @@ export class PhotoWall {
 
     camera.updateMatrixWorld();
     camera.getWorldDirection(this._camDir);
+    this._camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    this._camUp.setFromMatrixColumn(camera.matrixWorld, 1);
     const fovRad = (camera.fov * Math.PI) / 180;
     const tanHalfFov = Math.tan(fovRad * 0.5);
     let maxOpacity = 0;
@@ -481,11 +670,14 @@ export class PhotoWall {
     if (scatterReveal > 0.01) this._spaceCards(camera, morph, galleryScale, tanHalfFov);
 
     for (const item of this.items) {
+      const wasFocused = item.isFocused;
       const isFocused = mode === 'FOCUS' && item.id === focusedId;
       const isHovered = mode === 'SCATTER' && item.id === hoveredId;
       const targetScale = isFocused ? 1 : galleryScale;
       const targetOpacity = isFocused ? 1 : (mode === 'FOCUS' ? 0.16 : 1) * scatterReveal * introReveal;
       const targetPos = this._targetPos.copy(item.targetPos);
+      let flourishT = 1;
+      let flourishPulse = 0;
 
       if (isFocused) {
         // 聚焦照片尺寸调整为原来的 80%（约占屏幕 51% 高度 / 59% 宽度）
@@ -494,30 +686,56 @@ export class PhotoWall {
         const focusDist = clamp(Math.max(fitW, fitH), 1.65, 5.8);
 
         targetPos.copy(camera.position).addScaledVector(this._camDir, focusDist);
-        if (!item.isFocused) {
+        if (!wasFocused) {
           item.flipTime = 0;
           item.flipStart = item.coin.rotation.y % TURN;
+          item.flipStartScale = Math.max(0.05, item.cardGroup.scale.x);
+          item.flipStartTiltX = item.coin.rotation.x;
+          item.flipStartRollZ = item.coin.rotation.z;
         }
       }
       item.isFocused = isFocused;
+
       if (item.flipTime < FLIP_SECONDS) {
         item.flipTime = Math.min(FLIP_SECONDS, item.flipTime + dt);
         const t = item.flipTime / FLIP_SECONDS;
+        const eased = smoothstep(0, 1, t);
+        const arc = Math.sin(Math.PI * t);
         const end = (2 + Math.ceil(item.flipStart / TURN)) * TURN;
-        item.coin.rotation.y = THREE.MathUtils.lerp(item.flipStart, end, smoothstep(0, 1, t));
-        item.coin.rotation.z = 0.12 * Math.sin(Math.PI * t);
+        item.coin.rotation.y = THREE.MathUtils.lerp(item.flipStart, end, eased);
+        item.coin.rotation.x = THREE.MathUtils.lerp(item.flipStartTiltX, 0, eased) + 0.34 * arc * (1 - eased * 0.4);
+        item.coin.rotation.z = THREE.MathUtils.lerp(item.flipStartRollZ, 0, eased) + 0.24 * arc * Math.cos(Math.PI * t * 1.6);
+        flourishT = t;
+        flourishPulse = arc;
+      } else if (!isFocused) {
+        const settleSpeed = 1 - Math.exp(-dt * 8);
+        item.coin.rotation.x = THREE.MathUtils.lerp(item.coin.rotation.x, 0, settleSpeed);
+        item.coin.rotation.z = THREE.MathUtils.lerp(item.coin.rotation.z, 0, settleSpeed);
+      }
+
+      if (isFocused) {
+        // 入场走一道短弧线，避免生硬地直线怼到镜头前
+        const swoop = 1 - smoothstep(0, 1, flourishT);
+        targetPos.addScaledVector(this._camRight, swoop * 0.78);
+        targetPos.addScaledVector(this._camUp, swoop * 0.16 + flourishPulse * 0.10);
       }
 
       this._lookDummy.position.copy(targetPos);
       this._lookDummy.lookAt(camera.position);
-      if (!isFocused) this._lookDummy.rotateZ(0.037 * Math.sin(elapsed * 0.65 + item.phase));
+      if (isFocused && flourishPulse > 0) this._lookDummy.rotateZ(0.085 * flourishPulse);
+      else if (!isFocused) this._lookDummy.rotateZ(0.037 * Math.sin(elapsed * 0.65 + item.phase));
 
       const posSpeed = 1 - Math.exp(-dt * (isFocused ? 6.2 : 5.5));
       item.cardGroup.position.lerp(targetPos, posSpeed);
       item.cardGroup.quaternion.slerp(this._lookDummy.quaternion, posSpeed);
 
       const curScale = item.cardGroup.scale.x;
-      const nextScale = curScale + (targetScale - curScale) * posSpeed;
+      let nextScale = curScale + (targetScale - curScale) * posSpeed;
+      if (isFocused && item.flipTime < FLIP_SECONDS) {
+        const eased = smoothstep(0, 1, flourishT);
+        const showScale = item.flipStartScale + (1 - item.flipStartScale) * eased + 0.34 * flourishPulse;
+        nextScale = curScale + (showScale - curScale) * (1 - Math.exp(-dt * 12));
+      }
       item.cardGroup.scale.setScalar(nextScale);
 
       item.currentOpacity += (targetOpacity - item.currentOpacity) * (1 - Math.exp(-dt * 8));
@@ -527,6 +745,37 @@ export class PhotoWall {
 
       const visibleCard = item.currentOpacity > 0.004;
       item.cardGroup.visible = visibleCard;
+
+      let haloTarget = 0;
+      let orbitTarget = 0;
+      let sweepTarget = 0;
+      let sparkTarget = 0;
+      if (isFocused && item.flipTime < FLIP_SECONDS) {
+        haloTarget = 0.30 + 0.52 * flourishPulse;
+        orbitTarget = 0.54 + 0.36 * flourishPulse;
+        sweepTarget = flourishT > 0.06 && flourishT < 0.88
+          ? Math.sin(Math.PI * (flourishT - 0.06) / 0.82) * 0.82
+          : 0;
+        sparkTarget = 0.30 + 0.62 * flourishPulse;
+        item.sweepTex.offset.x = -1.15 + 2.3 * flourishT;
+      } else if (isFocused) {
+        haloTarget = 0.16;
+        orbitTarget = 0.20;
+        sparkTarget = 0.16;
+      }
+      const fxSpeed = 1 - Math.exp(-dt * 10);
+      item.haloMat.opacity += (haloTarget - item.haloMat.opacity) * fxSpeed;
+      item.orbitMat.opacity += (orbitTarget - item.orbitMat.opacity) * fxSpeed;
+      item.sweepMat.opacity += (sweepTarget - item.sweepMat.opacity) * fxSpeed;
+      item.sparkMat.opacity += (sparkTarget - item.sparkMat.opacity) * fxSpeed;
+      if (isFocused) {
+        item.orbit.rotation.z += dt * 2.1;
+        item.sparks.rotation.z -= dt * 1.35;
+      }
+      item.focusFx.visible = visibleCard && Math.max(
+        item.haloMat.opacity, item.orbitMat.opacity, item.sweepMat.opacity, item.sparkMat.opacity,
+      ) > 0.005;
+
       if (visibleCard) {
         item.photoMat.opacity = item.currentOpacity;
         item.metal.opacity = item.currentOpacity;
@@ -547,6 +796,10 @@ export class PhotoWall {
         it.frameMesh.renderOrder = order + 1;
         it.back.renderOrder = order + 2;
         it.photoMesh.renderOrder = order + 3;
+        it.halo.renderOrder = order - 3;
+        it.orbit.renderOrder = order - 2;
+        it.sweep.renderOrder = order + 4;
+        for (const spark of it.sparks.children) spark.renderOrder = order + 5;
       }
     }
 
@@ -561,5 +814,12 @@ export class PhotoWall {
     this.sharedFrameGeom.dispose();
     this.sharedFrameTex.dispose();
     this.sharedRimGeom.dispose();
+    this.sharedHaloGeom.dispose();
+    this.sharedOrbitGeom.dispose();
+    this.sharedSweepGeom.dispose();
+    this.sharedHaloTex.dispose();
+    this.sharedOrbitTex.dispose();
+    this.sharedSweepTex.dispose();
+    this.sharedSparkTex.dispose();
   }
 }

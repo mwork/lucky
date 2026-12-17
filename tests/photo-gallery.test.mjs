@@ -236,16 +236,34 @@ test('the visible foreground circle owns overlaps and empty space does not snap 
   wall.dispose();
 });
 
-test('the selected medallion completes two turns and settles face-forward', () => {
+test('the selected medallion completes two turns with a cinematic flourish', () => {
   const { wall, camera } = gallery();
   const angles = [];
+  const sweepOffsets = new Set();
+  let maxScale = 0;
+  let maxHalo = 0;
+  let maxSweep = 0;
+  let sawTilt = false;
   for (let i = 0; i < 90; i++) {
     wall.update(1 / 60, 4 + i / 60, camera, 'FOCUS', 'left', 1, 1);
-    angles.push(wall.items[0].coin.rotation.y);
+    const item = wall.items[0];
+    angles.push(item.coin.rotation.y);
+    maxScale = Math.max(maxScale, item.cardGroup.scale.x);
+    maxHalo = Math.max(maxHalo, item.haloMat.opacity);
+    maxSweep = Math.max(maxSweep, item.sweepMat.opacity);
+    sawTilt ||= Math.abs(item.coin.rotation.x) > 0.05;
+    sweepOffsets.add(item.sweepTex.offset.x);
   }
   assert.ok(angles.some((angle) => Math.cos(angle) < -0.99));
   assert.ok(Math.max(...angles) >= 3.9 * Math.PI);
   assert.ok(Math.abs(Math.cos(angles.at(-1)) - 1) < 1e-8);
+  assert.ok(maxScale > 1.05, 'focus should overshoot before settling');
+  assert.ok(sawTilt, 'focus should tilt on X while flipping');
+  assert.ok(maxHalo > 0.2, 'focus halo should flare');
+  assert.ok(maxSweep > 0.2, 'light sweep should cross the photo');
+  assert.ok(sweepOffsets.size > 5, 'sweep texture should travel');
+  assert.ok(Math.abs(wall.items[0].coin.rotation.x) < 1e-8);
+  assert.ok(Math.abs(wall.items[0].coin.rotation.z) < 1e-8);
   assert.equal(wall.items[1].coin.rotation.y, 0);
   wall.dispose();
 });

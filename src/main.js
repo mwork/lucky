@@ -104,6 +104,7 @@ async function start() {
       handController.schedulePreload();
     },
     onFocusChange: (photoId) => {
+      document.body.classList.toggle('photo-focused', Boolean(photoId));
       controls?.syncModeUI();
       if (photoId) sound.playSfx('flip');
     },

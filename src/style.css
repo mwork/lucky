@@ -120,6 +120,111 @@ body.landscape-rotated.toolbar-hidden .toolbar {
   cursor: grabbing;
 }
 
+.focus-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+  background: radial-gradient(circle at 50% 44%, rgba(4, 3, 8, 0) 16%, rgba(4, 3, 8, 0.28) 52%, rgba(4, 3, 8, 0.82) 100%);
+}
+
+body.photo-focused .focus-stage {
+  opacity: 1;
+}
+
+.focus-stage::before {
+  content: "";
+  position: absolute;
+  inset: max(22px, calc(4 * var(--view-h)));
+  border: 1px solid rgba(248, 212, 123, 0.14);
+  border-radius: 24px;
+  opacity: 0;
+  transform: scale(0.97);
+  transition: opacity 0.45s ease, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.photo-focused .focus-stage::before {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.focus-corner {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  border: 2px solid rgba(248, 212, 123, 0.82);
+  opacity: 0;
+  transition: opacity 0.4s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.focus-corner-tl {
+  top: max(22px, calc(4 * var(--view-h)));
+  left: max(22px, calc(4 * var(--view-w)));
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 20px 0 0 0;
+  transform: translate(-8px, -8px);
+}
+
+.focus-corner-tr {
+  top: max(22px, calc(4 * var(--view-h)));
+  right: max(22px, calc(4 * var(--view-w)));
+  border-left: 0;
+  border-bottom: 0;
+  border-radius: 0 20px 0 0;
+  transform: translate(8px, -8px);
+}
+
+.focus-corner-bl {
+  bottom: max(22px, calc(4 * var(--view-h)));
+  left: max(22px, calc(4 * var(--view-w)));
+  border-right: 0;
+  border-top: 0;
+  border-radius: 0 0 0 20px;
+  transform: translate(-8px, 8px);
+}
+
+.focus-corner-br {
+  bottom: max(22px, calc(4 * var(--view-h)));
+  right: max(22px, calc(4 * var(--view-w)));
+  border-left: 0;
+  border-top: 0;
+  border-radius: 0 0 20px 0;
+  transform: translate(8px, 8px);
+}
+
+body.photo-focused .focus-corner {
+  opacity: 1;
+  transform: translate(0, 0);
+  transition-delay: 0.12s;
+}
+
+.focus-stage-label {
+  position: absolute;
+  left: 50%;
+  bottom: max(36px, calc(6 * var(--view-h)));
+  transform: translate(-50%, 10px);
+  padding: 6px 14px;
+  border: 1px solid rgba(248, 212, 123, 0.28);
+  border-radius: 999px;
+  background: rgba(8, 5, 14, 0.58);
+  color: rgba(255, 238, 204, 0.88);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+
+body.photo-focused .focus-stage-label {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition-delay: 0.2s;
+}
+
 .greeting {
   position: fixed;
   left: 50%;
