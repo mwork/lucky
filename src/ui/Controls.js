@@ -3,6 +3,8 @@ import { normalizeImageFile } from '../storage/PhotoStore.js';
 import { MAX_SHARE_PHOTOS, treeShareUrl } from '../storage/TreeShare.js';
 import { TreeShareDialog } from './TreeShareDialog.js';
 import { BlessingFinale } from './BlessingFinale.js';
+import { getAutoBlessingLines } from './BlessingApi.js';
+import { pickRandomBlessingLines } from '../config/blessing-library.js';
 import {
   getFullscreenElement,
   isFullscreenSupported,
@@ -11,20 +13,32 @@ import {
 } from './MobileLandscape.js';
 
 const GREETING_STORAGE_KEY = 'galaxy_tree_greeting';
-const GREETING_POS_STORAGE_KEY = 'galaxy_tree_greeting_pos_v2';
-// 逐字打印完成后，祝福语在屏幕上的停留时长（毫秒）
-const POETRY_HOLD_MS = 8000;
+const GREETING_POS_STORAGE_KEY = 'galaxy_tree_greeting_pos_v3';
+// 桌面歌词：每行祝福语的显示时长（毫秒），到时切换下一行并循环
+const POETRY_LINE_MS = 3000;
 const BLESSING_STORAGE_KEY = 'galaxy_tree_blessing';
 const DEFAULT_GREETING = 'For You, Always';
 
 const DEFAULT_BLESSING = {
   to: '致 亲爱的你',
   lines: [
-    '这一年风雪兼程，辛苦了。',
-    '往后的路，',
-    '愿星光常伴左右。',
+    '这一年，风雪兼程，辛苦了。',
+    '那些咬牙走过的路，都算数。',
+    '往后的日子，还长。',
+    '愿你眼里有光，心中有暖，',
+    '所求皆如愿，所行化坦途，',
+    '累了，就停下来歇一歇。',
+    '愿你被岁月温柔以待，',
+    '愿星光常伴左右，岁岁平安。',
   ],
 };
+
+// 上一版默认文案（三行短句），读到后同样迁移为新默认
+const LEGACY_DEFAULT_LINES = [
+  '这一年风雪兼程，辛苦了。',
+  '往后的路，',
+  '愿星光常伴左右。',
+];
 
 // 旧版默认文案：识别到仍是旧默认值时改用新默认，保留用户真实改过的内容
 const LEGACY_GREETING = 'Merry Christmas';
@@ -96,7 +110,6 @@ export class Controls {
 
     this.introPoetry = document.getElementById('intro-poetry');
     this.poetryLetter = document.getElementById('poetry-letter');
-    this.poetryToEl = document.getElementById('poetry-to');
     this.poetryLinesEl = document.getElementById('poetry-lines');
     this.poetryTimers = [];
     this.poetryRunId = 0;
@@ -111,13 +124,15 @@ export class Controls {
 
     this.blessingModal = document.getElementById('blessing-modal');
     this.btnBlessingClose = document.getElementById('btn-blessing-close');
-    this.inputBlessingTo = document.getElementById('input-blessing-to');
     this.inputBlessingBody = document.getElementById('input-blessing-body');
     this.inputBlessingSender = document.getElementById('input-blessing-sender');
     this.inputBlessingFirework = document.getElementById('input-blessing-firework');
     this.btnBlessingSave = document.getElementById('btn-blessing-save');
+    this.btnBlessingApi = document.getElementById('btn-blessing-api');
     this.btnBlessingReset = document.getElementById('btn-blessing-reset');
     this.btnBlessingCancel = document.getElementById('btn-blessing-cancel');
+    this.blessingApiStatus = document.getElementById('blessing-api-status');
+    this._blessingApiPending = false;
 
     this.blessing = sharedTree ? sharedTree.blessing : this._loadBlessing();
     this._preloadBlessingFonts(this.blessing);
@@ -174,22 +189,26 @@ export class Controls {
         const parsed = JSON.parse(raw);
         const to = typeof parsed?.to === 'string' ? parsed.to : DEFAULT_BLESSING.to;
         const lines = Array.isArray(parsed?.lines)
-          ? parsed.lines.filter((s) => typeof s === 'string')
-          : DEFAULT_BLESSING.lines;
-        if (to || lines.length) {
-          const isLegacy = to === LEGACY_BLESSING.to && lines.join('\n') === LEGACY_BLESSING.lines.join('\n');
-          return {
-            to: isLegacy ? DEFAULT_BLESSING.to : to,
-            lines: isLegacy ? [...DEFAULT_BLESSING.lines] : lines,
-            sender: typeof parsed.sender === 'string' ? parsed.sender : '',
-            fireworkText: typeof parsed.fireworkText === 'string' ? parsed.fireworkText : '',
-          };
-        }
+          ? parsed.lines.filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim())
+          : [];
+        const joined = lines.join('\n');
+        // 旧版默认文案，或等于当前静态默认的，都视为「没有自定义」→ 交给 API 自动获取
+        const isLegacyDefault = (to === LEGACY_BLESSING.to && joined === LEGACY_BLESSING.lines.join('\n'))
+          || joined === LEGACY_DEFAULT_LINES.join('\n')
+          || joined === DEFAULT_BLESSING.lines.join('\n');
+        const auto = parsed?.auto === true || !lines.length || isLegacyDefault;
+        return {
+          to: auto ? DEFAULT_BLESSING.to : to,
+          lines: auto ? [] : lines,
+          auto,
+          sender: typeof parsed.sender === 'string' ? parsed.sender : '',
+          fireworkText: typeof parsed.fireworkText === 'string' ? parsed.fireworkText : '',
+        };
       }
     } catch {
       // 忽略损坏的本地缓存
     }
-    return { to: DEFAULT_BLESSING.to, lines: [...DEFAULT_BLESSING.lines] };
+    return { to: DEFAULT_BLESSING.to, lines: [], auto: true };
   }
 
   _hasCustomBlessing() {
@@ -208,16 +227,22 @@ export class Controls {
   openBlessingModal() {
     if (this.shared) return;
     this.cancelIntroPoetry();
-    this.inputBlessingTo.value = this.blessing.to;
-    this.inputBlessingBody.value = this.blessing.lines.join('\n');
+    this.inputBlessingBody.value = this.blessing.auto ? '' : (this.blessing.lines || []).join('\n');
     this.inputBlessingSender.value = this.blessing.sender || '';
     this.inputBlessingFirework.value = this.blessing.fireworkText || '';
+    this._setBlessingApiStatus('');
     this.blessingModal.classList.remove('hidden');
     this.inputBlessingBody.focus();
   }
 
   closeBlessingModal() {
     this.blessingModal.classList.add('hidden');
+  }
+
+  _setBlessingApiStatus(text) {
+    if (!this.blessingApiStatus) return;
+    this.blessingApiStatus.textContent = text;
+    this.blessingApiStatus.classList.toggle('hidden', !text);
   }
 
   _getBlessingChars(blessing = this.blessing) {
@@ -301,7 +326,6 @@ export class Controls {
     if (!this.introPoetry) return;
     this.introPoetry.classList.add('hidden');
     this.introPoetry.classList.remove('is-visible', 'is-fading');
-    this.poetryToEl.textContent = '';
     this.poetryLinesEl.innerHTML = '';
   }
 
@@ -309,6 +333,14 @@ export class Controls {
     if (Boolean(this.openingPlaying) === playing) return;
     this.openingPlaying = playing;
     this.onOpeningPlaybackChange?.();
+  }
+
+  // 本次要播放的祝福行：自己填写过就用原文，没填则走开放接口，接口不可用回退本地祝福库
+  async _resolvePoetryLines() {
+    const own = (this.blessing.lines || []).map((line) => String(line)).filter(Boolean);
+    if (own.length) return own;
+    const lines = await getAutoBlessingLines({ fallbackLines: pickRandomBlessingLines() });
+    return lines.map((line) => String(line)).filter(Boolean);
   }
 
   async playIntroPoetry() {
@@ -320,8 +352,18 @@ export class Controls {
     this._setOpeningPlaying(true);
     const runId = this.poetryRunId;
 
-    const preloadPromise = this._preloadBlessingFonts(this.blessing);
-    const fontReady = await this._waitForBlessingFonts(this.blessing, 2200);
+    const lines = await this._resolvePoetryLines();
+    if (runId !== this.poetryRunId || !this.introPoetry) return;
+    if (!lines.length) {
+      this._setOpeningPlaying(false);
+      return;
+    }
+
+    const resolvedBlessing = { ...this.blessing, lines };
+    if (this.blessing.auto) this.blessing = resolvedBlessing;
+
+    const preloadPromise = this._preloadBlessingFonts(resolvedBlessing);
+    const fontReady = await this._waitForBlessingFonts(resolvedBlessing, 2200);
     if (runId !== this.poetryRunId || !this.introPoetry) return;
 
     this.introPoetry.classList.toggle('poetry-font-ready', fontReady);
@@ -331,87 +373,52 @@ export class Controls {
           ready &&
           runId === this.poetryRunId &&
           this.introPoetry &&
-          !this.introPoetry.classList.contains('hidden') &&
-          !this.introPoetry.classList.contains('is-fading')
+          !this.introPoetry.classList.contains('hidden')
         ) {
           this.introPoetry.classList.add('poetry-font-ready');
         }
       });
     }
 
-    const schedule = (fn, delay) => {
-      const id = setTimeout(fn, delay);
-      this.poetryTimers.push(id);
-      return id;
-    };
-
     this.introPoetry.classList.remove('hidden', 'is-fading');
     requestAnimationFrame(() => {
       if (runId === this.poetryRunId) this.introPoetry.classList.add('is-visible');
     });
 
-    // 右侧祝福语逐字打印
-    const cursor = document.createElement('span');
-    cursor.className = 'typing-cursor';
-
-    let t = 80;
-    let lastCharacterAt = t;
-    const toChars = Array.from(this.blessing.to || '');
-    if (toChars.length) {
-      toChars.forEach((_, i) => {
-        schedule(() => {
-          this.poetryToEl.textContent = toChars.slice(0, i + 1).join('');
-          this.poetryToEl.appendChild(cursor);
-        }, t);
-        t += 36;
-      });
-      lastCharacterAt = t - 36;
-      t += 160;
-    }
-
-    (this.blessing.lines || []).forEach((lineText) => {
+    // 桌面歌词：一次只显示一行，逐行播完一遍后淡出，不循环。
+    let index = 0;
+    const showLine = () => {
+      if (runId !== this.poetryRunId || !this.introPoetry) return;
+      if (index === 0) this._setOpeningPlaying(false);
       const lineDiv = document.createElement('div');
       lineDiv.className = 'poetry-line';
-      this.poetryLinesEl.appendChild(lineDiv);
-
-      const chars = Array.from(lineText);
-      if (!chars.length) {
-        t += 90;
-        return;
+      lineDiv.textContent = lines[index];
+      this.poetryLinesEl.replaceChildren(lineDiv);
+      index += 1;
+      if (index < lines.length) {
+        const id = setTimeout(showLine, POETRY_LINE_MS);
+        this.poetryTimers.push(id);
+      } else {
+        // 最后一行停留过后淡出并隐藏
+        const fadeId = setTimeout(() => {
+          if (runId !== this.poetryRunId || !this.introPoetry) return;
+          this.introPoetry.classList.add('is-fading');
+          this.introPoetry.classList.remove('is-visible');
+          const hideId = setTimeout(() => {
+            if (runId !== this.poetryRunId) return;
+            this._clearIntroPoetry();
+          }, 3000);
+          this.poetryTimers.push(hideId);
+        }, POETRY_LINE_MS);
+        this.poetryTimers.push(fadeId);
       }
-      chars.forEach((_, ci) => {
-        schedule(() => {
-          lineDiv.textContent = chars.slice(0, ci + 1).join('');
-          lineDiv.appendChild(cursor);
-        }, t);
-        t += 38;
-      });
-      lastCharacterAt = t - 38;
-      t += 120;
-    });
+    };
 
-    // 最后一个字出现后先停留 POETRY_HOLD_MS 供阅读，再淡出 3 秒，检查是否有内容可播放。
-    schedule(() => {
-      cursor.remove();
-      this.introPoetry.classList.add('is-fading');
-      this.introPoetry.classList.remove('is-visible');
-      schedule(async () => {
-        this._clearIntroPoetry();
-        if (!this._hasCustomBlessing()) {
-          const finaleRunId = this.poetryRunId;
-          await this.storedPhotosReady;
-          if (finaleRunId !== this.poetryRunId) return;
-          if (this.experience.mode !== 'TREE' || !this.experience.photoWall.items.some(photo => photo.dataUrl)) {
-            this._setOpeningPlaying(false);
-            return;
-          }
-        }
-        this.finale.play(this.blessing, () => {
-          if (this.experience.mode === 'TREE') this.experience.startPhotoFireworks();
-          this._setOpeningPlaying(false);
-        });
-      }, 3000);
-    }, lastCharacterAt + POETRY_HOLD_MS);
+    if (lines.length) {
+      showLine();
+    } else {
+      this._setOpeningPlaying(false);
+    }
   }
 
   _initGreeting() {
@@ -979,19 +986,39 @@ export class Controls {
       if (e.target === this.blessingModal) this.closeBlessingModal();
     });
     this.btnBlessingReset?.addEventListener('click', () => {
-      this.inputBlessingTo.value = DEFAULT_BLESSING.to;
-      this.inputBlessingBody.value = DEFAULT_BLESSING.lines.join('\n');
+      this.inputBlessingBody.value = '';
       this.inputBlessingSender.value = '';
       this.inputBlessingFirework.value = '';
+      this._setBlessingApiStatus('已清空，保存后将由 API 自动获取祝福');
+    });
+    this.btnBlessingApi?.addEventListener('click', async () => {
+      if (this._blessingApiPending) return;
+      this._blessingApiPending = true;
+      if (this.btnBlessingApi) this.btnBlessingApi.disabled = true;
+      this._setBlessingApiStatus('正在从开放接口获取祝福…');
+      const lines = await getAutoBlessingLines({ force: true, fallbackLines: [] });
+      this._blessingApiPending = false;
+      if (this.btnBlessingApi) this.btnBlessingApi.disabled = false;
+      if (!this.blessingModal || this.blessingModal.classList.contains('hidden')) return;
+      if (!lines.length) {
+        const localLines = pickRandomBlessingLines(this.inputBlessingBody.value);
+        this.inputBlessingBody.value = localLines.join('\n');
+        this._setBlessingApiStatus('在线接口暂不可用，已从本地祝福库随机挑选一份');
+        return;
+      }
+      this.inputBlessingBody.value = lines.join('\n');
+      this._setBlessingApiStatus('已从开放接口获取，可继续修改后再保存');
     });
     this.btnBlessingSave?.addEventListener('click', () => {
-      const to = this.inputBlessingTo.value.trim();
       const lines = this.inputBlessingBody.value
         .split(/\r?\n/)
         .map((s) => s.trim())
         .filter(Boolean);
+      const auto = !lines.length;
       this.blessing = {
-        ...(to || lines.length ? { to, lines } : DEFAULT_BLESSING),
+        to: DEFAULT_BLESSING.to,
+        lines: auto ? [] : lines,
+        auto,
         sender: this.inputBlessingSender.value.trim(),
         fireworkText: this.inputBlessingFirework.value.trim(),
       };

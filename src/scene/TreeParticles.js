@@ -372,8 +372,10 @@ void main() {
   float digitLight = digitAmount * (1.0 - morph);
   if (digitLight > 0.0) {
     float glint = pow(sparkle, 8.0);
-    vec3 gold = vec3(1.0, 0.81, 0.49);
-    col = mix(col, gold * (0.18 + 3.0 * glint), digitLight);
+    // 数字配色跟随当前主题：取 palette 的高光色与星芒色混合后归一化
+    vec3 digitTint = u_palette[2] * 0.6 + u_palette[4] * 0.4;
+    digitTint /= max(1.0, max(digitTint.r, max(digitTint.g, digitTint.b)));
+    col = mix(col, digitTint * (0.18 + 3.0 * glint), digitLight);
     float digitSize = mix(2.25, 6.7, glint) * clamp(u_pixelScale / 850.0, 0.92, 1.40);
     gl_PointSize = mix(gl_PointSize, digitSize, digitLight);
     v_rippleBoost *= 1.0 - digitLight;

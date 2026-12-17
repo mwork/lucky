@@ -8,8 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="referrer" content="no-referrer" />
-  <title>Lucky</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='0.9em' font-size='90'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E" />
+  <title>Lucky Chen</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/long-cang/index.css" media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/great-vibes/index.css" media="print" onload="this.media='all'" />
@@ -138,12 +137,9 @@
   <button id="btn-landscape" class="landscape-toggle" type="button" hidden>横屏</button>
 
   <div id="intro-poetry" class="intro-poetry hidden" aria-hidden="true">
-    <div id="poetry-letter" class="poetry-letter" title="点击编辑祝福文字">
-      <div class="poetry-ornament"><span></span><b>✦</b><span></span></div>
-      <div id="poetry-to" class="poetry-to"></div>
-      <div id="poetry-lines" class="poetry-lines"></div>
-      <div class="poetry-sign"><span></span><em>Lucky</em><span></span></div>
-    </div>
+      <div id="poetry-letter" class="poetry-letter" title="点击编辑祝福文字">
+        <div id="poetry-lines" class="poetry-lines"></div>
+      </div>
   </div>
 
   <div id="hand-reticle" class="hand-reticle hidden" aria-hidden="true"></div>
@@ -236,25 +232,23 @@
         <button id="btn-blessing-close" class="cam-close" aria-label="关闭祝福编辑">×</button>
       </div>
       <label class="blessing-field">
-        <span>称呼 / 抬头</span>
-        <input id="input-blessing-to" class="blessing-input" type="text" maxlength="40" placeholder="例如：TO: 亲爱的你" />
-      </label>
-      <label class="blessing-field">
         <span>祝福正文（每行一句）</span>
-        <textarea id="input-blessing-body" class="blessing-textarea" rows="6" placeholder="每行输入一句祝福语…"></textarea>
+        <textarea id="input-blessing-body" class="blessing-textarea" rows="6" placeholder="每行一句，留空则由 API 自动获取"></textarea>
       </label>
+      <p id="blessing-api-status" class="photo-modal-tip hidden" role="status"></p>
       <div class="blessing-firework-fields">
         <label class="blessing-field">
-          <span>祝福者名字（选填）</span>
-          <input id="input-blessing-sender" class="blessing-input" type="text" maxlength="16" placeholder="例如 小雪" />
+          <span>名字</span>
+          <input id="input-blessing-sender" class="blessing-input" type="text" maxlength="16" />
         </label>
         <label class="blessing-field">
           <span>烟花文字</span>
-          <input id="input-blessing-firework" class="blessing-input" type="text" maxlength="24" placeholder="圣诞快乐" />
+          <input id="input-blessing-firework" class="blessing-input" type="text" maxlength="24" />
         </label>
       </div>
       <div class="photo-modal-actions">
         <button id="btn-blessing-save" class="tool-btn active">保存并预览</button>
+        <button id="btn-blessing-api" class="tool-btn" type="button">API 获取</button>
         <button id="btn-blessing-reset" class="tool-btn">恢复默认</button>
         <button id="btn-blessing-cancel" class="tool-btn">取消</button>
       </div>
@@ -262,7 +256,7 @@
   </div>
 
   <div id="hint" class="hint"></div>
-  <div class="brand-mark" aria-hidden="true">✧ Lucky ✧</div>
+  <div class="brand-mark" aria-hidden="true">Lucky Chen</div>
 
   <canvas id="blessing-finale" class="blessing-finale" role="img" hidden></canvas>
 
