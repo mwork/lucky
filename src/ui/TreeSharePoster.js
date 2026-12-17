@@ -24,7 +24,7 @@ function rgbCss(rgb, boost = 1, alpha = 1) {
  */
 export async function renderTreeSharePoster({
   treeCanvas,
-  greeting = 'Merry Christmas',
+  greeting = 'For You, Always',
   blessing = { to: '', lines: [] },
   sharerName = '',
   themeId = 'classicEmerald',
@@ -40,7 +40,7 @@ export async function renderTreeSharePoster({
   const accent = theme.accent || '#f9dda0';
   const textColor = theme.textColor || '#f7e4f0';
   const cleanSharer = String(sharerName || '').trim();
-  const cleanGreeting = String(greeting || '').trim() || 'Merry Christmas';
+  const cleanGreeting = String(greeting || '').trim() || 'For You, Always';
 
   const W = 1080;
   const H = 1440;

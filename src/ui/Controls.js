@@ -15,9 +15,20 @@ const GREETING_POS_STORAGE_KEY = 'galaxy_tree_greeting_pos_v2';
 // 逐字打印完成后，祝福语在屏幕上的停留时长（毫秒）
 const POETRY_HOLD_MS = 8000;
 const BLESSING_STORAGE_KEY = 'galaxy_tree_blessing';
-const DEFAULT_GREETING = 'Merry Christmas';
+const DEFAULT_GREETING = 'For You, Always';
 
 const DEFAULT_BLESSING = {
+  to: '致 亲爱的你',
+  lines: [
+    '这一年风雪兼程，辛苦了。',
+    '往后的路，',
+    '愿星光常伴左右。',
+  ],
+};
+
+// 旧版默认文案：识别到仍是旧默认值时改用新默认，保留用户真实改过的内容
+const LEGACY_GREETING = 'Merry Christmas';
+const LEGACY_BLESSING = {
   to: 'TO: 亲爱的你',
   lines: [
     '圣诞快乐！',
@@ -113,7 +124,8 @@ export class Controls {
 
     this.themeButtons = new Map();
     this.editingGreeting = false;
-    this.savedGreeting = (sharedTree ? sharedTree.greeting : localStorage.getItem(GREETING_STORAGE_KEY)) || DEFAULT_GREETING;
+    const storedGreeting = sharedTree ? sharedTree.greeting : localStorage.getItem(GREETING_STORAGE_KEY);
+    this.savedGreeting = (storedGreeting && storedGreeting !== LEGACY_GREETING ? storedGreeting : '') || DEFAULT_GREETING;
 
     this._initGreeting();
     this._initThemeDots();
@@ -165,9 +177,10 @@ export class Controls {
           ? parsed.lines.filter((s) => typeof s === 'string')
           : DEFAULT_BLESSING.lines;
         if (to || lines.length) {
+          const isLegacy = to === LEGACY_BLESSING.to && lines.join('\n') === LEGACY_BLESSING.lines.join('\n');
           return {
-            to,
-            lines,
+            to: isLegacy ? DEFAULT_BLESSING.to : to,
+            lines: isLegacy ? [...DEFAULT_BLESSING.lines] : lines,
             sender: typeof parsed.sender === 'string' ? parsed.sender : '',
             fireworkText: typeof parsed.fireworkText === 'string' ? parsed.fireworkText : '',
           };
@@ -208,7 +221,7 @@ export class Controls {
   }
 
   _getBlessingChars(blessing = this.blessing) {
-    const text = [blessing?.to, ...(blessing?.lines || []), blessing?.sender, blessing?.fireworkText || '圣诞快乐']
+    const text = [blessing?.to, ...(blessing?.lines || []), blessing?.sender, blessing?.fireworkText || '愿星光常伴左右']
       .join('').replace(/\s+/g, '');
     return Array.from(new Set(text));
   }

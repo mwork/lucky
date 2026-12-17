@@ -261,7 +261,7 @@ export class BlessingFinale {
       return;
     }
     const sender = clean(blessing.sender, 16);
-    const message = clean(blessing.fireworkText, 24) || '圣诞快乐';
+    const message = clean(blessing.fireworkText, 24) || '愿星光常伴左右';
     this.canvas.setAttribute('aria-label', [sender, message].filter(Boolean).join(' · '));
     this.canvas.hidden = false;
 
