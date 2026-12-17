@@ -6,6 +6,7 @@ import { BlessingFinale } from './BlessingFinale.js';
 import { getAutoBlessingLines } from './BlessingApi.js';
 import { pickRandomBlessingLines, isLegacyChineseLibraryBlessing } from '../config/blessing-library.js';
 import { parseBlessingLine } from '../config/blessing-format.js';
+import { GESTURE_ACTIONS } from '../interaction/TouchGestureController.js';
 import {
   getFullscreenElement,
   isFullscreenSupported,
@@ -101,6 +102,10 @@ export class Controls {
     this.voiceStatus = document.getElementById('voice-status');
     this.voiceHeard = document.getElementById('voice-heard');
     this.voiceError = document.getElementById('voice-error');
+    this.btnGesture = document.getElementById('btn-gesture');
+    this.btnGestureClose = document.getElementById('btn-gesture-close');
+    this.gestureHud = document.getElementById('gesture-hud');
+    this.gestureList = document.getElementById('gesture-list');
     this.statusEl = document.getElementById('status');
     this.hintEl = document.getElementById('hint');
 
@@ -141,6 +146,7 @@ export class Controls {
     this._initGreeting();
     this._initThemeDots();
     this._initHintText();
+    this._initGestureList();
     this._bindEvents();
     this.applyThemeUI(this.experience.themeId);
     this.syncRotateUI();
@@ -776,7 +782,7 @@ export class Controls {
     switch (id) {
       case 'stop-voice':
         this.voiceController?.stop();
-        return;
+        return true;
       case 'mode-tree':
       case 'mode-scatter': {
         const mode = id === 'mode-tree' ? 'TREE' : 'SCATTER';
@@ -841,13 +847,59 @@ export class Controls {
         if (themeId) this._selectTheme(themeId);
         break;
       case 'next-theme':
-        this._cycleTheme();
+        this._cycleTheme(1);
+        break;
+      case 'prev-theme':
+        this._cycleTheme(-1);
         break;
       default:
-        return;
+        return false;
     }
-    if (this.voiceStatus && this.voiceController?.enabled) {
+    if (!command.fromGesture && this.voiceStatus && this.voiceController?.enabled) {
       this.voiceStatus.textContent = `已执行：${label} · 继续说指令`;
+    }
+    return true;
+  }
+
+  _initGestureList() {
+    if (!this.gestureList) return;
+    this.gestureList.replaceChildren();
+    for (const action of GESTURE_ACTIONS) {
+      const row = document.createElement('div');
+      row.className = 'gesture-item';
+      const name = document.createElement('span');
+      name.textContent = action.label;
+      const result = document.createElement('span');
+      result.className = 'gesture-result';
+      result.textContent = action.command.label;
+      row.append(name, result);
+      this.gestureList.append(row);
+    }
+  }
+
+  toggleGestureHud(show) {
+    if (!this.gestureHud) return;
+    const next = typeof show === 'boolean' ? show : this.gestureHud.classList.contains('hidden');
+    this.gestureHud.classList.toggle('hidden', !next);
+    this.btnGesture?.classList.toggle('active', next);
+    this.btnGesture?.setAttribute('aria-pressed', String(next));
+  }
+
+  isTouchGestureBlocked() {
+    if (typeof document !== 'undefined' && document.hidden) return true;
+    if (document.body.classList.contains('intro-pending')) return true;
+    if (this.editingGreeting) return true;
+    if (this.photoModal && !this.photoModal.classList.contains('hidden')) return true;
+    if (this.blessingModal && !this.blessingModal.classList.contains('hidden')) return true;
+    const shareDialog = document.getElementById('tree-share-dialog');
+    if (shareDialog?.open) return true;
+    return false;
+  }
+
+  handleGestureCommand(command = {}) {
+    const handled = this.handleVoiceCommand({ ...command, fromGesture: true });
+    if (handled) {
+      this._showToast(`手势「${command.gestureLabel || ''}」：${command.label || ''}`, 1800);
     }
   }
 
@@ -873,9 +925,10 @@ export class Controls {
     this.sound?.playSfx('theme');
   }
 
-  _cycleTheme() {
+  _cycleTheme(step = 1) {
+    const total = THEME_ORDER.length;
     const index = THEME_ORDER.indexOf(this.experience.themeId);
-    const nextId = THEME_ORDER[(index + 1) % THEME_ORDER.length];
+    const nextId = THEME_ORDER[(((index < 0 ? 0 : index) + step) % total + total) % total];
     this._selectTheme(nextId);
   }
 
@@ -1021,6 +1074,9 @@ export class Controls {
     this.btnVoiceClose?.addEventListener('click', () => {
       this.voiceController?.stop();
     });
+
+    this.btnGesture?.addEventListener('click', () => this.toggleGestureHud());
+    this.btnGestureClose?.addEventListener('click', () => this.toggleGestureHud(false));
 
     this.btnPhotos?.addEventListener('click', () => this.openPhotoModal());
     this.btnBlessing?.addEventListener('click', () => this.openBlessingModal());

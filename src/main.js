@@ -1,7 +1,8 @@
 import { Experience } from './scene/Experience.js';
 import { VoiceController } from './interaction/VoiceController.js';
+import { TouchGestureController } from './interaction/TouchGestureController.js';
 import { Controls } from './ui/Controls.js';
-import { setupMobileLandscape } from './ui/MobileLandscape.js';
+import { setupMobileLandscape, isLandscapeRotated } from './ui/MobileLandscape.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { PhotoStore } from './storage/PhotoStore.js';
 import { readTreeShare, treeShareUrl } from './storage/TreeShare.js';
@@ -128,6 +129,15 @@ async function start() {
     sound,
     onOpeningPlaybackChange: syncPlayback,
   });
+
+  const touchGestureController = new TouchGestureController({
+    canvas,
+    shouldIgnore: () => !controls || controls.isTouchGestureBlocked(),
+    // 横屏模式整页旋转了 90°，把屏幕坐标换算回界面内的上下左右
+    mapPoint: (x, y) => (isLandscapeRotated() ? { x: y, y: -x } : { x, y }),
+    onCommand: (command) => controls?.handleGestureCommand(command),
+  });
+  touchGestureController.start();
 
   landscape = setupMobileLandscape(
     document.getElementById('btn-landscape'),

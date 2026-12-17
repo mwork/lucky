@@ -77,6 +77,9 @@
             <span class="voice-dot" aria-hidden="true"></span>
             <span>语音</span>
           </button>
+          <button id="btn-gesture" class="tool-btn" type="button" title="查看触摸手势" aria-label="查看触摸手势" aria-pressed="false">
+            <span>手势</span>
+          </button>
           <button id="btn-photos" class="tool-btn" title="管理交互照片挂件 (G)" aria-label="管理照片挂件">
             <span>照片</span>
             <span id="photo-badge" class="photo-badge hidden">0</span>
@@ -140,26 +143,36 @@
       </div>
   </div>
 
-  <aside id="voice-hud" class="voice-hud hidden" aria-live="polite">
-    <div class="voice-hud-header">
-      <span class="voice-hud-title">语音控制</span>
-      <button id="btn-voice-close" class="cam-close" type="button" title="关闭语音" aria-label="关闭语音">×</button>
-    </div>
-    <div class="voice-status-row">
-      <span class="voice-mic" aria-hidden="true"></span>
-      <div id="voice-status" class="voice-status">正在启动…</div>
-    </div>
-    <div id="voice-heard" class="voice-heard"></div>
-    <p id="voice-error" class="voice-error hidden" role="alert"></p>
-    <div class="voice-legend">
-      <span>“圣诞树” / “星云”</span>
-      <span>“放烟花” / “停止烟花”</span>
-      <span>“换主题” / “重置视角”</span>
-      <span>“切歌” / “暂停音乐”</span>
-      <span>“重播开场” / “继续旋转”</span>
-      <span>“打开照片” / “编辑祝福”</span>
-    </div>
-  </aside>
+  <div id="interaction-huds" class="interaction-huds">
+    <aside id="voice-hud" class="voice-hud hidden" aria-live="polite">
+      <div class="voice-hud-header">
+        <span class="voice-hud-title">语音控制</span>
+        <button id="btn-voice-close" class="cam-close" type="button" title="关闭语音" aria-label="关闭语音">×</button>
+      </div>
+      <div class="voice-status-row">
+        <span class="voice-mic" aria-hidden="true"></span>
+        <div id="voice-status" class="voice-status">正在启动…</div>
+      </div>
+      <div id="voice-heard" class="voice-heard"></div>
+      <p id="voice-error" class="voice-error hidden" role="alert"></p>
+      <div class="voice-legend">
+        <span>“圣诞树” / “星云”</span>
+        <span>“放烟花” / “停止烟花”</span>
+        <span>“换主题” / “重置视角”</span>
+        <span>“切歌” / “暂停音乐”</span>
+        <span>“重播开场” / “继续旋转”</span>
+        <span>“打开照片” / “编辑祝福”</span>
+      </div>
+    </aside>
+    <aside id="gesture-hud" class="voice-hud gesture-hud hidden" aria-live="polite">
+      <div class="voice-hud-header">
+        <span class="voice-hud-title">触摸手势</span>
+        <button id="btn-gesture-close" class="cam-close" type="button" title="关闭手势说明" aria-label="关闭手势说明">×</button>
+      </div>
+      <div id="gesture-list" class="gesture-list"></div>
+      <p class="gesture-tip">在画面空白处用手指操作；单指拖动仍为旋转视角，双指捏合仍为缩放。</p>
+    </aside>
+  </div>
 
   <input id="photo-input" type="file" accept="image/*" multiple class="hidden" />
 
