@@ -26,6 +26,7 @@ export const THEMES = {
     ribbonColor: [2.75, 2.18, 2.52],
     textColor: '#f7e4f0',
     textShadow: '0 1px 2px #000, 0 0 6px #f5c9e9, 0 0 18px #e79abc',
+    coolAccent: '#bcd4ff',
     sparkColors: [
       [3.8, 2.8, 1.4],
       [3.6, 2.1, 2.9],
@@ -53,6 +54,7 @@ export const THEMES = {
     ribbonColor: [1.85, 2.85, 3.35],
     textColor: '#e4f6ff',
     textShadow: '0 1px 2px #000, 0 0 6px #9ae8ff, 0 0 18px #58a6ff',
+    coolAccent: '#8fb8ff',
     sparkColors: [
       [1.9, 3.4, 4.1],
       [1.6, 3.8, 3.1],
@@ -80,6 +82,7 @@ export const THEMES = {
     ribbonColor: [2.95, 2.48, 1.48],
     textColor: '#fdf2d6',
     textShadow: '0 1px 2px #000, 0 0 6px #f6d37b, 0 0 18px #d78a35',
+    coolAccent: '#9ec9ff',
     sparkColors: [
       [3.9, 2.9, 1.1],
       [1.6, 3.3, 1.9],
@@ -107,15 +110,100 @@ export const THEMES = {
     ribbonColor: [2.58, 1.92, 3.15],
     textColor: '#f3e7ff',
     textShadow: '0 1px 2px #000, 0 0 6px #d6a4ff, 0 0 18px #a15eff',
+    coolAccent: '#8fe6d8',
     sparkColors: [
       [3.2, 2.1, 4.2],
       [3.8, 1.9, 3.3],
       [4.1, 3.8, 4.5],
     ],
   },
+  sunsetAmber: {
+    id: 'sunsetAmber',
+    name: '落日鎏金',
+    swatch: 'linear-gradient(135deg, #ffd98a 0%, #ff7a59 100%)',
+    accent: '#ffcf8a',
+    accentSoft: 'rgba(255, 207, 138, 0.24)',
+    palette: [
+      [2.65, 1.78, 0.82], // 0: 琥珀暖金主光
+      [2.25, 1.05, 0.86], // 1: 落日珊瑚
+      [3.25, 2.92, 2.48], // 2: 暖白高光
+      [1.55, 0.72, 0.58], // 3: 深赤铜内体积
+      [3.75, 2.35, 1.42], // 4: 鎏金星芒
+    ],
+    starBody: [3.72, 2.28, 0.96],
+    starCore: [9.7, 8.6, 6.9],
+    skyBase: [0.008, 0.005, 0.004],
+    skyGlow: [0.018, 0.010, 0.006],
+    floorHaze: [0.032, 0.018, 0.010],
+    ribbonColor: [2.98, 2.12, 1.48],
+    textColor: '#fdefdc',
+    textShadow: '0 1px 2px #000, 0 0 6px #ffd09a, 0 0 18px #e8754e',
+    coolAccent: '#a8d4ff',
+    sparkColors: [
+      [4.0, 2.9, 1.2],
+      [3.7, 1.9, 1.4],
+      [4.2, 3.1, 2.0],
+    ],
+  },
+  moonlightSilver: {
+    id: 'moonlightSilver',
+    name: '月华银霜',
+    swatch: 'linear-gradient(135deg, #eef4ff 0%, #a8c4e8 100%)',
+    accent: '#dfeaff',
+    accentSoft: 'rgba(223, 234, 255, 0.24)',
+    palette: [
+      [2.35, 2.62, 3.02], // 0: 月光银主光
+      [1.82, 2.28, 2.86], // 1: 清冷月蓝
+      [3.35, 3.52, 3.78], // 2: 霜银高光
+      [1.02, 1.38, 1.92], // 3: 深靛蓝内体积
+      [2.92, 3.35, 3.92], // 4: 钻石星芒
+    ],
+    starBody: [2.72, 3.12, 3.85],
+    starCore: [9.2, 9.6, 10.2],
+    skyBase: [0.005, 0.007, 0.011],
+    skyGlow: [0.009, 0.014, 0.022],
+    floorHaze: [0.016, 0.024, 0.036],
+    ribbonColor: [2.42, 2.85, 3.42],
+    textColor: '#eef5ff',
+    textShadow: '0 1px 2px #000, 0 0 6px #cfe2ff, 0 0 18px #82a8e0',
+    coolAccent: '#7fb0e8',
+    sparkColors: [
+      [3.2, 3.8, 4.4],
+      [2.8, 3.4, 4.2],
+      [4.0, 4.2, 4.6],
+    ],
+  },
+  roseChampagne: {
+    id: 'roseChampagne',
+    name: '玫瑰香槟',
+    swatch: 'linear-gradient(135deg, #ffe0c4 0%, #e88fb8 100%)',
+    accent: '#ffcfb0',
+    accentSoft: 'rgba(255, 207, 176, 0.24)',
+    palette: [
+      [2.48, 1.95, 1.42], // 0: 香槟金主光
+      [2.18, 1.18, 1.62], // 1: 玫瑰粉金
+      [3.28, 2.95, 2.72], // 2: 珠光高光
+      [1.38, 0.72, 0.96], // 3: 深玫棕内体积
+      [3.68, 2.42, 2.08], // 4: 玫瑰金星芒
+    ],
+    starBody: [3.52, 2.28, 1.78],
+    starCore: [9.6, 8.8, 7.6],
+    skyBase: [0.007, 0.005, 0.006],
+    skyGlow: [0.015, 0.009, 0.011],
+    floorHaze: [0.028, 0.016, 0.020],
+    ribbonColor: [2.92, 2.18, 2.35],
+    textColor: '#ffeede',
+    textShadow: '0 1px 2px #000, 0 0 6px #ffc9a8, 0 0 18px #dd7fa4',
+    coolAccent: '#a9d8e8',
+    sparkColors: [
+      [4.0, 2.8, 1.8],
+      [3.8, 1.9, 2.4],
+      [4.2, 3.1, 2.5],
+    ],
+  },
 };
 
-export const THEME_ORDER = ['classicEmerald', 'pinkGold', 'auroraIce', 'violetNebula'];
+export const THEME_ORDER = ['classicEmerald', 'pinkGold', 'auroraIce', 'violetNebula', 'sunsetAmber', 'moonlightSilver', 'roseChampagne'];
 
 export const QUALITY_PRESETS = {
   low: {

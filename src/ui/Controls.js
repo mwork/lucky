@@ -561,6 +561,7 @@ export class Controls {
     root.setProperty('--accent-soft', theme.accentSoft);
     root.setProperty('--greeting-color', theme.textColor);
     root.setProperty('--greeting-shadow', theme.textShadow);
+    root.setProperty('--poetry-cool', theme.coolAccent || '#9ec9ff');
 
     for (const [id, btn] of this.themeButtons) {
       btn.classList.toggle('active', id === themeId);

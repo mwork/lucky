@@ -9,6 +9,7 @@
   --accent-soft: rgba(248, 212, 123, 0.24);
   --greeting-color: #fdf2d6;
   --greeting-shadow: 0 1px 2px #000, 0 0 6px #f6d37b, 0 0 18px #d78a35;
+  --poetry-cool: #9ec9ff;
 }
 
 * {
@@ -1315,21 +1316,78 @@ a.tool-btn {
 
 .poetry-letter {
   position: fixed;
-  right: calc(6.5 * var(--view-w));
-  top: calc(25 * var(--view-h));
-  max-width: calc(32 * var(--view-w));
-  text-align: left;
+  right: calc(7 * var(--view-w));
+  top: calc(46 * var(--view-h));
+  max-width: calc(34 * var(--view-w));
+  min-width: calc(24 * var(--view-w));
+  text-align: center;
   pointer-events: auto;
   cursor: text;
-  padding: 12px 16px;
-  border-radius: 12px;
-  border: 1px solid transparent;
-  transition: border-color 0.25s ease, background 0.25s ease;
+  padding: 26px 30px 22px;
+  border-radius: 18px;
+  border: 1px solid var(--accent-soft);
+  background: linear-gradient(155deg, rgba(20, 15, 28, 0.82), rgba(9, 7, 16, 0.9));
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 32px var(--accent-soft);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  transform: translateY(18px) scale(0.97);
+  transition: border-color 0.25s ease, opacity 0.9s ease, transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.intro-poetry.is-visible .poetry-letter {
+  opacity: 1;
+  transform: translateY(0) scale(1);
 }
 
 .poetry-letter:hover {
-  border-color: rgba(255, 232, 204, 0.2);
-  background: rgba(14, 10, 22, 0.32);
+  border-color: var(--accent);
+}
+
+.poetry-ornament,
+.poetry-sign {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.poetry-ornament span,
+.poetry-sign span {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent-soft) 40%, var(--poetry-cool));
+}
+
+.poetry-ornament span:last-child {
+  background: linear-gradient(90deg, var(--poetry-cool), var(--accent-soft) 60%, transparent);
+}
+
+.poetry-ornament b {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--accent);
+  text-shadow: 0 0 10px var(--accent);
+}
+
+.poetry-sign {
+  margin: 22px 0 0;
+}
+
+.poetry-sign span {
+  background: linear-gradient(90deg, transparent, var(--poetry-cool));
+}
+
+.poetry-sign span:last-child {
+  background: linear-gradient(90deg, var(--poetry-cool), transparent);
+}
+
+.poetry-sign em {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: 15px;
+  color: var(--poetry-cool);
+  text-shadow: 0 0 12px var(--poetry-cool);
 }
 
 .intro-poetry.is-fading .poetry-letter {
@@ -1430,11 +1488,17 @@ a.tool-btn {
   .poetry-letter {
     left: 50%;
     right: auto;
-    top: calc(15.5 * var(--view-h));
-    transform: translateX(-50%);
+    top: auto;
+    bottom: calc(18 * var(--view-h));
+    transform: translateX(-50%) translateY(18px) scale(0.97);
     max-width: calc(86 * var(--view-w));
     width: calc(86 * var(--view-w));
+    padding: 22px 22px 18px;
     text-align: center;
+  }
+
+  .intro-poetry.is-visible .poetry-letter {
+    transform: translateX(-50%) translateY(0) scale(1);
   }
 
   .poetry-to {
