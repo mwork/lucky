@@ -135,7 +135,8 @@ body.landscape-rotated.toolbar-hidden .toolbar {
   letter-spacing: 0.025em;
   color: var(--greeting-color);
   text-shadow: var(--greeting-shadow);
-  cursor: text;
+  cursor: grab;
+  touch-action: none;
   user-select: none;
   padding: 6px 14px;
   border-radius: 10px;
@@ -154,6 +155,8 @@ body.landscape-rotated.toolbar-hidden .toolbar {
 
 .greeting[contenteditable="true"] {
   user-select: text;
+  cursor: text;
+  touch-action: auto;
   outline: none;
   border-color: var(--accent);
   background: rgba(12, 8, 18, 0.65);
@@ -885,6 +888,20 @@ body.intro-pending .greeting {
   visibility: hidden;
   pointer-events: none;
   transition-delay: 0s, 0.38s;
+}
+
+/* 用户拖动后：改用 left/top 定位，禁用位移动画避免拖拽跟手延迟 */
+.greeting.greeting-dragged {
+  transform: none;
+}
+
+body.intro-pending .greeting.greeting-dragged {
+  transform: translateY(10px);
+}
+
+.greeting.greeting-dragging {
+  transition: border-color 0.25s ease, background 0.25s ease, color 0.45s ease, text-shadow 0.45s ease;
+  cursor: grabbing;
 }
 
 .photo-badge {

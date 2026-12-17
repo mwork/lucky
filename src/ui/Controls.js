@@ -11,6 +11,9 @@ import {
 } from './MobileLandscape.js';
 
 const GREETING_STORAGE_KEY = 'galaxy_tree_greeting';
+const GREETING_POS_STORAGE_KEY = 'galaxy_tree_greeting_pos';
+// 逐字打印完成后，祝福语在屏幕上的停留时长（毫秒）
+const POETRY_HOLD_MS = 8000;
 const BLESSING_STORAGE_KEY = 'galaxy_tree_blessing';
 const DEFAULT_GREETING = 'Merry Christmas';
 
@@ -374,7 +377,7 @@ export class Controls {
       t += 120;
     });
 
-    // 最后一个字出现后淡出 3 秒，再检查是否有内容可播放。
+    // 最后一个字出现后先停留 POETRY_HOLD_MS 供阅读，再淡出 3 秒，检查是否有内容可播放。
     schedule(() => {
       cursor.remove();
       this.introPoetry.classList.add('is-fading');
@@ -395,11 +398,83 @@ export class Controls {
           this._setOpeningPlaying(false);
         });
       }, 3000);
-    }, lastCharacterAt);
+    }, lastCharacterAt + POETRY_HOLD_MS);
   }
 
   _initGreeting() {
     this.greetingEl.textContent = this.savedGreeting;
+    this._restoreGreetingPos();
+    window.addEventListener('resize', () => this._clampGreetingPos());
+  }
+
+  _restoreGreetingPos() {
+    try {
+      const raw = localStorage.getItem(GREETING_POS_STORAGE_KEY);
+      if (!raw) return;
+      const pos = JSON.parse(raw);
+      if (typeof pos?.x !== 'number' || typeof pos?.y !== 'number') return;
+      this._applyGreetingPos(pos.x, pos.y);
+    } catch {}
+  }
+
+  _applyGreetingPos(x, y) {
+    this.greetingEl.classList.add('greeting-dragged');
+    this.greetingEl.style.left = `${x}px`;
+    this.greetingEl.style.top = `${y}px`;
+    this._clampGreetingPos();
+  }
+
+  _clampGreetingPos() {
+    const el = this.greetingEl;
+    if (!el.classList.contains('greeting-dragged')) return;
+    const rect = el.getBoundingClientRect();
+    const maxX = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+    const x = Math.min(Math.max(8, parseFloat(el.style.left) || 0), maxX);
+    const y = Math.min(Math.max(8, parseFloat(el.style.top) || 0), maxY);
+    el.style.left = `${Math.round(x)}px`;
+    el.style.top = `${Math.round(y)}px`;
+  }
+
+  _bindGreetingDrag() {
+    const el = this.greetingEl;
+    let drag = null;
+    el.addEventListener('pointerdown', (e) => {
+      if (this.editingGreeting) return;
+      if (e.button !== undefined && e.button !== 0) return;
+      const rect = el.getBoundingClientRect();
+      drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, left: rect.left, top: rect.top, moved: false };
+      el.setPointerCapture?.(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        el.classList.add('greeting-dragging');
+        this.greetingTip?.classList.remove('visible');
+      }
+      this._applyGreetingPos(drag.left + dx, drag.top + dy);
+    });
+    const endDrag = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const moved = drag.moved;
+      drag = null;
+      el.classList.remove('greeting-dragging');
+      try { el.releasePointerCapture?.(e.pointerId); } catch {}
+      if (moved) {
+        // 拖动结束的 click 不触发编辑
+        this._suppressGreetingClick = true;
+        localStorage.setItem(GREETING_POS_STORAGE_KEY, JSON.stringify({
+          x: parseFloat(el.style.left) || 0,
+          y: parseFloat(el.style.top) || 0,
+        }));
+      }
+    };
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
   }
 
   _initThemeDots() {
@@ -1034,7 +1109,14 @@ export class Controls {
       window.addEventListener('resize', hideTip);
     }
 
-    this.greetingEl.addEventListener('click', () => this._beginEditGreeting());
+    this._bindGreetingDrag();
+    this.greetingEl.addEventListener('click', () => {
+      if (this._suppressGreetingClick) {
+        this._suppressGreetingClick = false;
+        return;
+      }
+      this._beginEditGreeting();
+    });
     this.greetingEl.addEventListener('blur', () => this._finishEditGreeting(true));
     this.greetingEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
