@@ -518,16 +518,7 @@ export class Controls {
     this._updateHintText = () => {
       this.viewportW = this.experience.canvas.clientWidth || window.innerWidth;
       this.viewportH = this.experience.canvas.clientHeight || window.innerHeight;
-      if (!this.hintEl || this.hintEl.classList.contains('is-toast')) return;
-      const compact = this.experience.mobile || this.viewportW <= 820;
-      if (compact) {
-        this.hintEl.textContent = this.shared
-          ? '单指旋转 · 双指缩放 · 点击撒星光/照片'
-          : '单指旋转 · 双指缩放 · 点击撒星光 · 点击文字改祝福';
-      } else {
-        this.hintEl.textContent =
-          '拖拽旋转 · 滚轮缩放 · 点击撒星光/照片 · 右上角打开设置 · Space 暂停 · X 星云';
-      }
+      // 底部常驻操作提示已移除，#hint 仅用于 toast 提示。
     };
     this._updateHintText();
     window.addEventListener('resize', this._updateHintText);

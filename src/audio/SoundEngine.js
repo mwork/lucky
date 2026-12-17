@@ -32,6 +32,7 @@ export class SoundEngine {
     this.noteStep = 0;
     this.musicTimer = 0;
     this.suspendedByPage = false;
+    this._musicEnded = false;
 
     this.ctx = null;
     this.masterGain = null;
@@ -148,7 +149,7 @@ export class SoundEngine {
       this.ctx = ctx;
 
       ctx.addEventListener?.('statechange', () => {
-        if (this.enabled && this.readyToPlay && ctx.state === 'running' && !this.suspendedByPage && !this.isPlaying) {
+        if (this.enabled && this.readyToPlay && ctx.state === 'running' && !this.suspendedByPage && !this.isPlaying && !this._musicEnded) {
           this.startMusicPlayback();
         } else {
           this._emitChange();
@@ -369,13 +370,14 @@ export class SoundEngine {
   _ensureMusicElement() {
     if (this._musicEl || typeof globalThis.Audio !== 'function') return this._musicEl;
     const el = new globalThis.Audio();
-    el.loop = true;
+    el.loop = false;
     el.preload = 'auto';
     el.playsInline = true;
     el.setAttribute?.('playsinline', '');
     el.setAttribute?.('webkit-playsinline', '');
-    el.addEventListener?.('play', () => this._emitChange());
+    el.addEventListener?.('play', () => { this._musicEnded = false; this._emitChange(); });
     el.addEventListener?.('pause', () => this._emitChange());
+    el.addEventListener?.('ended', () => { this._musicEnded = true; this._emitChange(); });
     this._musicEl = el;
     // 接入 WebAudio 音乐总线：烟花时可以统一压低背景音乐音量
     try {
@@ -657,7 +659,7 @@ export class SoundEngine {
           await this.ctx.resume();
         } catch {}
       }
-      if (this.readyToPlay && this.ctx?.state === 'running') {
+      if (this.readyToPlay && this.ctx?.state === 'running' && !this._musicEnded) {
         this.startMusicPlayback();
       }
     }
