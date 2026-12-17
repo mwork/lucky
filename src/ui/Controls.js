@@ -419,6 +419,7 @@ export class Controls {
 
   _applyGreetingPos(x, y) {
     this.greetingEl.classList.add('greeting-dragged');
+    this.greetingEl.style.bottom = 'auto';
     this.greetingEl.style.left = `${x}px`;
     this.greetingEl.style.top = `${y}px`;
     this._clampGreetingPos();

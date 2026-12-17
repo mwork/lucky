@@ -123,7 +123,8 @@ body.landscape-rotated.toolbar-hidden .toolbar {
 .greeting {
   position: fixed;
   left: 50%;
-  top: max(64px, calc(7 * var(--view-h)));
+  top: auto;
+  bottom: max(40px, calc(6 * var(--view-h)));
   transform: translateX(-50%);
   margin: 0;
   z-index: 3;
@@ -306,7 +307,8 @@ body.toolbar-hidden .toolbar {
   .greeting {
     left: 50%;
     right: auto;
-    top: max(64px, calc(7 * var(--view-h)));
+    top: auto;
+    bottom: max(40px, calc(6 * var(--view-h)));
     width: max-content;
     max-width: calc(56 * var(--view-w));
     text-shadow: 0 1px 2px #000, 0 0 4px var(--accent), 0 0 12px var(--accent-soft);
@@ -798,7 +800,8 @@ select:focus-visible,
   .greeting {
     left: 50%;
     right: auto;
-    top: calc(var(--view-safe-top) + 14px);
+    top: auto;
+    bottom: calc(var(--view-safe-bottom) + 40px);
     max-width: calc(100 * var(--view-w) - 128px);
     text-align: center;
     font-size: clamp(28px, calc(7.4 * var(--view-w)), 40px);
