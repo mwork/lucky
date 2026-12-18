@@ -22,6 +22,10 @@ test('matches Chinese voice commands to scene actions', () => {
     ['编辑祝福', 'open-blessing'],
     ['换主题', 'next-theme'],
     ['关闭语音', 'stop-voice'],
+    ['开始轮播', 'start-theme-rotation'],
+    ['开启配色轮播', 'start-theme-rotation'],
+    ['停止轮播', 'stop-theme-rotation'],
+    ['暂停配色轮播', 'stop-theme-rotation'],
   ];
   for (const [phrase, id] of cases) {
     assert.equal(matchVoiceCommand(phrase)?.id, id, phrase);

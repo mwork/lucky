@@ -100,6 +100,7 @@ async function start() {
     onIntroReveal: () => document.body.classList.remove('intro-pending'),
     onIntroComplete: () => {
       controls?.playIntroPoetry();
+      controls?.startThemeRotation();
       syncPlayback();
     },
     onFocusChange: (photoId) => {

@@ -1268,6 +1268,8 @@ a.tool-btn {
   color: #fffdf8;
   text-shadow: 0 2px 8px #000, 0 0 4px rgba(0, 0, 0, 0.95), 0 0 26px var(--accent-soft);
   -webkit-text-stroke: 0.42px rgba(0, 0, 0, 0.6);
+  /* 配色轮播切换时，主题色阴影跟着平滑过渡，不做硬切 */
+  transition: text-shadow 0.6s ease;
 }
 
 .intro-poetry.poetry-font-ready .poetry-lines {

@@ -29,6 +29,8 @@ const COMMAND_RULES = [
   { id: 'close-photos', label: '关闭照片', pattern: /关闭照片|收起照片|关掉照片/ },
   { id: 'open-photos', label: '打开照片', pattern: /打开照片|管理照片|照片管理|看照片|照片/ },
   { id: 'open-blessing', label: '编辑祝福', pattern: /编辑祝福|修改祝福|祝福/ },
+  { id: 'stop-theme-rotation', label: '停止配色轮播', pattern: /停止.*轮播|暂停.*轮播|关闭.*轮播|别.*轮播|不要.*轮播/ },
+  { id: 'start-theme-rotation', label: '开始配色轮播', pattern: /开始.*轮播|开启.*轮播|恢复.*轮播|轮播/ },
   { id: 'theme', label: '紫罗兰星云', themeId: 'violetNebula', pattern: /紫色|紫罗兰|紫/ },
   { id: 'theme', label: '经典绿金', themeId: 'classicEmerald', pattern: /绿色|绿金|绿/ },
   { id: 'theme', label: '冰蓝极光', themeId: 'auroraIce', pattern: /冰蓝|极光|蓝色|蓝/ },

@@ -7,6 +7,7 @@ import { getAutoBlessingLines } from './BlessingApi.js';
 import { pickRandomBlessingLines, isLegacyChineseLibraryBlessing } from '../config/blessing-library.js';
 import { parseBlessingLine } from '../config/blessing-format.js';
 import { GESTURE_ACTIONS } from '../interaction/TouchGestureController.js';
+import { ThemeRotation, THEME_ROTATION_INTERVAL_MS } from './ThemeRotation.js';
 import {
   getFullscreenElement,
   isFullscreenSupported,
@@ -16,6 +17,8 @@ import {
 
 const GREETING_STORAGE_KEY = 'galaxy_tree_greeting';
 const GREETING_POS_STORAGE_KEY = 'galaxy_tree_greeting_pos_v4';
+// 主题配色轮播：每 30 秒切到下一种配色，七种依次走完再回到第一套
+const THEME_ROTATION_STORAGE_KEY = 'galaxy_tree_theme_rotation';
 // 桌面歌词：每行祝福语的显示时长（毫秒），到时切换下一行并循环
 const POETRY_LINE_MS = 3000;
 const BLESSING_STORAGE_KEY = 'galaxy_tree_blessing';
@@ -73,6 +76,7 @@ export class Controls {
     this.btnPhotoFireworks = document.getElementById('btn-photo-fireworks');
     this.modeLabel = document.getElementById('mode-label');
     this.themeGroup = document.getElementById('theme-group');
+    this.btnThemeRotation = document.getElementById('btn-theme-rotation');
     this.selectQuality = document.getElementById('select-quality');
     this.btnVoice = document.getElementById('btn-voice');
     this.btnPhotos = document.getElementById('btn-photos');
@@ -139,6 +143,12 @@ export class Controls {
     this._preloadBlessingFonts(this.blessing);
 
     this.themeButtons = new Map();
+    this.themeRotation = new ThemeRotation({
+      order: THEME_ORDER,
+      intervalMs: THEME_ROTATION_INTERVAL_MS,
+      onCycle: (themeId) => this._applyTheme(themeId, { fromRotation: true }),
+      isBlocked: () => this._isThemeRotationBlocked(),
+    });
     this.editingGreeting = false;
     const storedGreeting = sharedTree ? sharedTree.greeting : localStorage.getItem(GREETING_STORAGE_KEY);
     this.savedGreeting = (storedGreeting && storedGreeting !== LEGACY_GREETING ? storedGreeting : '') || DEFAULT_GREETING;
@@ -153,7 +163,8 @@ export class Controls {
     this.syncModeUI();
     this.syncFullscreenUI();
     this.syncSoundUI();
-    this.sound?.setOnChange?.(() => this.syncSoundUI());
+    this.themeRotationEnabled = this._loadThemeRotationPref();
+    this.syncThemeRotationUI();    this.sound?.setOnChange?.(() => this.syncSoundUI());
     if (sharedTree) {
       document.body.classList.add('shared-mode');
       this.experience.setTheme(sharedTree.themeId);
@@ -859,6 +870,12 @@ export class Controls {
       case 'prev-theme':
         this._cycleTheme(-1);
         break;
+      case 'start-theme-rotation':
+        this.setThemeRotationEnabled(true, { notify: true });
+        break;
+      case 'stop-theme-rotation':
+        this.setThemeRotationEnabled(false, { notify: true });
+        break;
       default:
         return false;
     }
@@ -925,11 +942,31 @@ export class Controls {
     }
   }
 
-  _selectTheme(themeId) {
+  _loadThemeRotationPref() {
+    try {
+      const raw = localStorage.getItem(THEME_ROTATION_STORAGE_KEY);
+      if (raw === '0') return false;
+      if (raw === '1') return true;
+    } catch {
+      // 忽略隐私模式下的读取失败
+    }
+    // 默认开启：七种配色每 30 秒轮播一次
+    return true;
+  }
+
+  _applyTheme(themeId, { fromRotation = false } = {}) {
     if (!THEMES[themeId]) return;
     this.experience.setTheme(themeId);
     this.applyThemeUI(themeId);
-    this.sound?.playSfx('theme');
+    if (!fromRotation) this.sound?.playSfx('theme');
+  }
+
+  _selectTheme(themeId) {
+    if (!THEMES[themeId]) return;
+    this._applyTheme(themeId);
+    // 手动选过配色后重新计时，让这套颜色至少完整停留一轮
+    this.themeRotation.setCurrent(themeId);
+    this.themeRotation.reset();
   }
 
   _cycleTheme(step = 1) {
@@ -937,6 +974,56 @@ export class Controls {
     const index = THEME_ORDER.indexOf(this.experience.themeId);
     const nextId = THEME_ORDER[(((index < 0 ? 0 : index) + step) % total + total) % total];
     this._selectTheme(nextId);
+  }
+
+  // 烟花、开场倒计时等需要画面稳定的阶段不切换配色
+  _isThemeRotationBlocked() {
+    if (typeof document !== 'undefined' && document.hidden) return true;
+    if (document.body.classList.contains('intro-pending')) return true;
+    if (this.openingPlaying) return true;
+    if (this.experience.photoFireworks?.playing) return true;
+    if (this.plainFireworksActive) return true;
+    if (this.experience.fireworkCountdown) return true;
+    return false;
+  }
+
+  // 开场结束后从当前配色开始计时
+  startThemeRotation() {
+    if (!this.themeRotationEnabled) return;
+    this.themeRotation.setCurrent(this.experience.themeId);
+    this.themeRotation.start();
+    this.themeRotation.reset();
+    this.syncThemeRotationUI();
+  }
+
+  setThemeRotationEnabled(enabled, { notify = false } = {}) {
+    const on = Boolean(enabled);
+    this.themeRotationEnabled = on;
+    try {
+      localStorage.setItem(THEME_ROTATION_STORAGE_KEY, on ? '1' : '0');
+    } catch {
+      // 忽略隐私模式下的写入失败
+    }
+    if (on) {
+      this.themeRotation.setCurrent(this.experience.themeId);
+      this.themeRotation.start();
+    } else {
+      this.themeRotation.stop();
+    }
+    this.syncThemeRotationUI();
+    if (notify) {
+      this._showToast(on ? '配色轮播已开启 · 每 30 秒切换' : '配色轮播已暂停', 2200);
+    }
+  }
+
+  syncThemeRotationUI() {
+    const on = Boolean(this.themeRotationEnabled);
+    if (!this.btnThemeRotation) return;
+    this.btnThemeRotation.textContent = on ? '❚❚ 暂停' : '▶ 轮播';
+    this.btnThemeRotation.classList.toggle('active', on);
+    this.btnThemeRotation.setAttribute('aria-pressed', String(on));
+    this.btnThemeRotation.setAttribute('aria-label', on ? '暂停配色轮播' : '开始配色轮播');
+    this.btnThemeRotation.title = on ? '暂停配色轮播 (每 30 秒自动切换)' : '开始配色轮播 (每 30 秒自动切换)';
   }
 
   _beginEditGreeting() {
@@ -1067,6 +1154,10 @@ export class Controls {
         return;
       }
       this.startFireworks();
+    });
+
+    this.btnThemeRotation?.addEventListener('click', () => {
+      this.setThemeRotationEnabled(!this.themeRotationEnabled, { notify: true });
     });
 
     this.selectQuality.addEventListener('change', (e) => {
