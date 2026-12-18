@@ -1,3 +1,5 @@
+@import "./fonts.css";
+
 :root {
   color-scheme: dark;
   --view-w: 1vw;
@@ -167,7 +169,7 @@ body.photo-focused .focus-stage-label {
   transform: translateX(-50%);
   margin: 0;
   z-index: 3;
-  font-family: "Great Vibes", "Snell Roundhand", "Apple Chancery", "URW Chancery L", "Brush Script MT", "Segoe Script", "Long Cang", "STKaiti", "Kaiti SC", "KaiTi", cursive;
+  font-family: "Great Vibes", "Long Cang", cursive;
   font-style: normal;
   font-weight: 400;
   font-size: clamp(22px, calc(2.6 * var(--view-w)), 38px);
@@ -1259,7 +1261,7 @@ a.tool-btn {
 }
 
 .poetry-lines {
-  font-family: "STKaiti", "Kaiti SC", "KaiTi", "Songti SC", "STSong", "FangSong", "Noto Serif SC", Georgia, serif;
+  font-family: "Long Cang", "Cormorant Garamond", serif;
   font-weight: 400;
   font-size: clamp(26px, calc(2.8 * var(--view-w)), 38px);
   line-height: 1.5;
@@ -1269,7 +1271,7 @@ a.tool-btn {
 }
 
 .intro-poetry.poetry-font-ready .poetry-lines {
-  font-family: "Long Cang", "STKaiti", "Kaiti SC", "KaiTi", "Songti SC", "STSong", "FangSong", "Noto Serif SC", Georgia, serif;
+  font-family: "Long Cang", "Cormorant Garamond", serif;
 }
 
 /* 桌面歌词：单行独占一行高，3 秒周期内淡入、停留、淡出，与 POETRY_LINE_MS 对齐 */
@@ -1290,7 +1292,7 @@ a.tool-btn {
 .poetry-line-en {
   display: block;
   max-width: min(760px, 86vw);
-  font-family: Georgia, "Times New Roman", "Noto Serif", "Songti SC", serif;
+  font-family: "Cormorant Garamond", "Long Cang", serif;
   font-style: italic;
   font-weight: 400;
   font-size: clamp(18px, calc(1.45 * var(--view-w)), 22px);

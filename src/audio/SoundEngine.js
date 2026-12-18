@@ -610,6 +610,19 @@ export class SoundEngine {
     if (isIOS && fromGesture && ctx && ctx.state !== 'running') {
       this._primeIOSAudio(ctx);
     }
+    // iOS/Safari 要求 play() 发生在用户手势的同步调用栈里，不能等 ctx.resume() 的 await 之后
+    let fileStartedInGesture = false;
+    if (
+      fromGesture &&
+      ctx &&
+      this.enabled &&
+      this.readyToPlay &&
+      !this.suspendedByPage &&
+      this._hasFileTracks &&
+      !(this._musicEl && !this._musicEl.paused)
+    ) {
+      fileStartedInGesture = this._startFileMusic();
+    }
     if (ctx && ctx.state !== 'running' && ctx.state !== 'closed' && typeof ctx.resume === 'function') {
       try {
         await ctx.resume();
@@ -618,7 +631,7 @@ export class SoundEngine {
       }
     }
     if (!this.enabled || this.suspendedByPage) return false;
-    if (this.readyToPlay && ctx?.state === 'running' && !this.isPlaying) {
+    if (this.readyToPlay && ctx?.state === 'running' && !this.isPlaying && !fileStartedInGesture) {
       this.startMusicPlayback();
     }
     this._emitChange();

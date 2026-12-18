@@ -136,7 +136,7 @@ export async function renderTreeSharePoster({
   ctx.shadowColor = accent;
   ctx.shadowBlur = 22;
   ctx.fillStyle = textColor;
-  ctx.font = 'italic 64px Georgia, "Times New Roman", "PingFang SC", serif';
+  ctx.font = 'italic 64px "Cormorant Garamond", "Long Cang", Georgia, serif';
   ctx.fillText(cleanGreeting, W / 2, cardY + 112, cardW - 96);
   ctx.restore();
 
@@ -146,7 +146,7 @@ export async function renderTreeSharePoster({
     ctx.shadowColor = accent;
     ctx.shadowBlur = 12;
     ctx.fillStyle = 'rgba(255, 246, 238, 0.94)';
-    ctx.font = 'italic 40px Georgia, "STKaiti", "KaiTi", serif';
+    ctx.font = 'italic 40px "Cormorant Garamond", "Long Cang", "STKaiti", "KaiTi", serif';
     ctx.fillText(toText, W / 2, cardY + 172, cardW - 120);
     ctx.restore();
   }

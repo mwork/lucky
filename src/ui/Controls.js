@@ -253,21 +253,28 @@ export class Controls {
       .map((item) => parseBlessingLine(item).zh)
       .join('')
       .replace(/\s+/g, '');
-    // 仅预加载中文字形（Long Cang），英文对照走衬线字体
+    // 中文预加载 Long Cang，英文对照预加载 Cormorant Garamond（均为站内自托管字体）
     return Array.from(new Set(text)).filter((ch) => /[\u4e00-\u9fff]/.test(ch));
   }
 
   _preloadBlessingFonts(blessing = this.blessing) {
     const chars = this._getBlessingChars(blessing);
-    const key = chars.join('');
-    if (!key || !document.fonts?.load) {
+    const enTexts = [blessing?.to, ...(blessing?.lines || []), blessing?.sender]
+      .map((item) => parseBlessingLine(item).en)
+      .filter(Boolean);
+    const key = `${chars.join('')}|${enTexts.join('\n')}`;
+    if ((!chars.length && !enTexts.length) || !document.fonts?.load) {
       return Promise.resolve(false);
     }
     if (this._fontPreloadKey === key && this._fontPreloadPromise) {
       return this._fontPreloadPromise;
     }
 
-    const promise = Promise.all(chars.map((ch) => document.fonts.load('400 24px "Long Cang"', ch)))
+    const loads = [
+      ...chars.map((ch) => document.fonts.load('400 24px "Long Cang"', ch)),
+      ...(enTexts.length ? [document.fonts.load('italic 400 20px "Cormorant Garamond"', enTexts.join(' '))] : []),
+    ];
+    const promise = Promise.all(loads)
       .then((results) => {
         const faces = new Set();
         for (const list of results) {
