@@ -1,4 +1,4 @@
-// 触摸手势控制：在 3D 画布上用单指长按与 2 / 3 / 4 指滑动触发场景指令。
+// 触摸手势控制：在 3D 画布上用单指长按与双指滑动触发场景指令。
 // GestureRecognizer 只做纯逻辑识别（便于单测），TouchGestureController 负责接入 pointer 事件。
 
 export const GESTURE_CONFIG = {
@@ -16,16 +16,6 @@ export const GESTURE_ACTIONS = [
   { type: 'swipe', fingers: 2, direction: 'down', label: '双指下滑', command: { id: 'mode-scatter', label: '星云' } },
   { type: 'swipe', fingers: 2, direction: 'left', label: '双指左滑', command: { id: 'prev-theme', label: '上一主题' } },
   { type: 'swipe', fingers: 2, direction: 'right', label: '双指右滑', command: { id: 'next-theme', label: '下一主题' } },
-
-  { type: 'swipe', fingers: 3, direction: 'up', label: '三指上滑', command: { id: 'fireworks', label: '放烟花' } },
-  { type: 'swipe', fingers: 3, direction: 'down', label: '三指下滑', command: { id: 'stop-fireworks', label: '停止烟花' } },
-  { type: 'swipe', fingers: 3, direction: 'left', label: '三指左滑', command: { id: 'next-track', label: '切歌' } },
-  { type: 'swipe', fingers: 3, direction: 'right', label: '三指右滑', command: { id: 'music-toggle', label: '音乐开关' } },
-
-  { type: 'swipe', fingers: 4, direction: 'up', label: '四指上滑', command: { id: 'reset-view', label: '重置视角' } },
-  { type: 'swipe', fingers: 4, direction: 'down', label: '四指下滑', command: { id: 'replay-intro', label: '重播开场' } },
-  { type: 'swipe', fingers: 4, direction: 'left', label: '四指左滑', command: { id: 'pause-rotate', label: '暂停旋转' } },
-  { type: 'swipe', fingers: 4, direction: 'right', label: '四指右滑', command: { id: 'start-rotate', label: '继续旋转' } },
 ];
 
 /** 把一次识别出的手势转成与语音指令同构的命令；没有对应动作返回 null。 */
@@ -96,7 +86,8 @@ export class GestureRecognizer {
       return;
     }
     if (this.blocked) return;
-    if (count > 4) {
+    // 只认双指：三指及以上本轮不再识别，避免误触发双指指令
+    if (count > 2) {
       this.blocked = true;
       this.swipe = null;
       return;

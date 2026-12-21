@@ -23,15 +23,10 @@ test('resolves each gesture action to a scene command and rejects unknown gestur
   assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 2, direction: 'down' })?.id, 'mode-scatter');
   assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 2, direction: 'left' })?.id, 'prev-theme');
   assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 2, direction: 'right' })?.id, 'next-theme');
-  assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 3, direction: 'down' })?.id, 'stop-fireworks');
-  assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 3, direction: 'left' })?.id, 'next-track');
-  assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 3, direction: 'right' })?.id, 'music-toggle');
-  assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 4, direction: 'up' })?.id, 'reset-view');
-  assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 4, direction: 'down' })?.id, 'replay-intro');
-  assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 4, direction: 'left' })?.id, 'pause-rotate');
-  assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 4, direction: 'right' })?.id, 'start-rotate');
   assert.equal(resolveGestureCommand({ type: 'longpress', fingers: 1 })?.id, 'fireworks');
   assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 1, direction: 'up' }), null);
+  assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 3, direction: 'down' }), null);
+  assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 4, direction: 'up' }), null);
   assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 5, direction: 'up' }), null);
   assert.equal(resolveGestureCommand({ type: 'swipe', fingers: 2, direction: 'diagonal' }), null);
   assert.equal(resolveGestureCommand(), null);
@@ -144,24 +139,32 @@ function swipeWith(fingers, dx, dy) {
   return events;
 }
 
-test('two three and four finger swipes resolve in all four directions', () => {
-  const expected = {
-    2: { up: 'mode-tree', down: 'mode-scatter', left: 'prev-theme', right: 'next-theme' },
-    3: { up: 'fireworks', down: 'stop-fireworks', left: 'next-track', right: 'music-toggle' },
-    4: { up: 'reset-view', down: 'replay-intro', left: 'pause-rotate', right: 'start-rotate' },
-  };
+test('two finger swipes resolve in all four directions', () => {
+  const expected = { up: 'mode-tree', down: 'mode-scatter', left: 'prev-theme', right: 'next-theme' };
   const deltas = {
     up: [0, -GESTURE_CONFIG.swipeMinDistancePx - 12],
     down: [0, GESTURE_CONFIG.swipeMinDistancePx + 12],
     left: [-GESTURE_CONFIG.swipeMinDistancePx - 12, 0],
     right: [GESTURE_CONFIG.swipeMinDistancePx + 12, 0],
   };
-  for (const fingers of [2, 3, 4]) {
-    for (const direction of ['up', 'down', 'left', 'right']) {
-      const events = swipeWith(fingers, deltas[direction][0], deltas[direction][1]);
-      assert.equal(events.length, 1, `${fingers} finger ${direction}`);
-      assert.deepEqual(events[0], { type: 'swipe', fingers, direction });
-      assert.equal(resolveGestureCommand(events[0])?.id, expected[fingers][direction]);
+  for (const direction of ['up', 'down', 'left', 'right']) {
+    const events = swipeWith(2, deltas[direction][0], deltas[direction][1]);
+    assert.equal(events.length, 1, `2 finger ${direction}`);
+    assert.deepEqual(events[0], { type: 'swipe', fingers: 2, direction });
+    assert.equal(resolveGestureCommand(events[0])?.id, expected[direction]);
+  }
+});
+
+test('three and four finger swipes are ignored', () => {
+  const deltas = [
+    [0, -GESTURE_CONFIG.swipeMinDistancePx - 12],
+    [0, GESTURE_CONFIG.swipeMinDistancePx + 12],
+    [-GESTURE_CONFIG.swipeMinDistancePx - 12, 0],
+    [GESTURE_CONFIG.swipeMinDistancePx + 12, 0],
+  ];
+  for (const fingers of [3, 4]) {
+    for (const [dx, dy] of deltas) {
+      assert.equal(swipeWith(fingers, dx, dy).length, 0, `${fingers} finger`);
     }
   }
 });
@@ -225,7 +228,7 @@ test('lifting or adding a finger mid-sequence blocks stray commands until all fi
   assert.equal(five.events.length, 0);
 });
 
-test('adding a third finger re-baselines the swipe and ignores mouse pointers', () => {
+test('a third finger blocks the gesture for the rest of the sequence and mouse pointers are ignored', () => {
   const { recognizer, events } = createRecognizer();
   recognizer.pointerDown({ id: 1, x: 200, y: 300, pointerType: 'mouse' });
   assert.equal(recognizer.pointers.size, 0);
@@ -235,13 +238,12 @@ test('adding a third finger re-baselines the swipe and ignores mouse pointers', 
   recognizer.pointerMove({ id: 1, x: 200, y: 270 });
   recognizer.pointerMove({ id: 2, x: 260, y: 270 });
   assert.equal(events.length, 0);
-  // 第三根手指加入，基线重置
+  // 第三根手指加入：本轮不再识别，也不会误触发双指指令
   recognizer.pointerDown({ id: 3, x: 320, y: 270, pointerType: 'touch' });
   recognizer.pointerMove({ id: 1, x: 200, y: 200 });
   recognizer.pointerMove({ id: 2, x: 260, y: 200 });
   recognizer.pointerMove({ id: 3, x: 320, y: 200 });
-  assert.equal(events.length, 1);
-  assert.deepEqual(events[0], { type: 'swipe', fingers: 3, direction: 'up' });
+  assert.equal(events.length, 0);
 });
 
 function createFakeTarget() {
