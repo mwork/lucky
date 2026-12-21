@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ZEEKR 001 · 粒子星河</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; background: #04030a; overflow: hidden; }
+  body { font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif; color: #f4f1ff; }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+  .hud { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+  .brand { position: absolute; top: 28px; left: 32px; }
+  .brand .kick { font-size: 12px; line-height: 1.5; letter-spacing: 0; color: #a99cc4; }
+  .brand h1 { margin: 2px 0 0; font-size: 24px; line-height: 1.5; font-weight: 700; letter-spacing: 0; }
+  .brand .sub { margin-top: 2px; font-size: 12px; line-height: 1.5; color: #a99cc4; }
+
+  .tools { position: absolute; top: 28px; right: 32px; display: flex; gap: 8px; pointer-events: auto; }
+  .tool {
+    appearance: none; border: 1px solid rgba(220, 200, 255, 0.28); border-radius: 999px;
+    background: rgba(18, 14, 30, 0.55); color: #e9e2ff; font: inherit; font-size: 12px;
+    line-height: 1.5; padding: 8px 16px; cursor: pointer; backdrop-filter: blur(8px);
+    transition: border-color .2s, background .2s;
+  }
+  .tool:hover { border-color: rgba(220, 200, 255, 0.6); background: rgba(36, 26, 56, 0.7); }
+  .tool b { font-weight: 700; }
+
+  .foot { position: absolute; left: 32px; bottom: 26px; font-size: 12px; line-height: 1.5; color: #8f84a8; }
+  .status { position: absolute; right: 32px; bottom: 26px; font-size: 12px; line-height: 1.5; color: #8f84a8; text-align: right; }
+  .status .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: currentColor; }
+
+  @media (max-width: 720px) {
+    .brand { top: 18px; left: 18px; }
+    .brand h1 { font-size: 18px; }
+    .tools { top: 18px; right: 18px; flex-direction: column; align-items: flex-end; }
+    .foot { left: 18px; bottom: 16px; }
+    .status { right: 18px; bottom: 16px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div class="hud">
+  <div class="brand">
+    <div class="kick">ZEEKR · PARTICLE GALAXY</div>
+    <h1>极氪 001</h1>
+    <div class="sub">粒子星河 · 猎装轮廓</div>
+  </div>
+  <div class="tools">
+    <button class="tool" id="btn-shape" type="button">形态：<b>整车</b></button>
+    <button class="tool" id="btn-theme" type="button">配色：<b>紫罗兰星云</b></button>
+    <button class="tool" id="btn-rotate" type="button">轮播：<b>开启</b></button>
+  </div>
+  <div class="foot">拖拽旋转视角 · 滚轮缩放 · 点击激起星光 · 空格切换形态</div>
+  <div class="status"><span class="dot"></span><span id="stat">粒子初始化中…</span></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { THEMES, THEME_ORDER } from './src/config/themes.js';
+import { CAR_META, CAR_POS_B64, CAR_CLS_B64, CAR_NY_B64 } from './src/zeekr-car-data.js';
+
+const TAU = Math.PI * 2;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const smooth = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+
+const params = new URLSearchParams(location.search);
+const qualityScale = clamp(Number(params.get('q')) || 0.55, 0.12, 1);
+const ROTATION_MS = 30000;
+
+class RNG {
+  constructor(seed = 2026) { this.s = seed | 0 || 1; }
+  rand() {
+    let x = this.s;
+    x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+    this.s = x;
+    return (x >>> 0) / 4294967296;
+  }
+  between(a, b) { return a + (b - a) * this.rand(); }
+  int(n) { return Math.floor(this.rand() * n); }
+  normal(mean = 0, std = 1) {
+    const u1 = Math.max(1e-7, this.rand());
+    const u2 = this.rand();
+    return mean + std * Math.sqrt(-2 * Math.log(u1)) * Math.cos(TAU * u2);
+  }
+  pick(arr, weights) {
+    if (!weights) return arr[this.int(arr.length)];
+    let r = this.rand();
+    for (let i = 0; i < arr.length; i++) { r -= weights[i]; if (r <= 0) return arr[i]; }
+    return arr[arr.length - 1];
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 粒子着色器：与原项目 TreeParticles 完全一致的光辉/呼吸/流光/脉冲/
+ * 星云变形逻辑。只把形状相关处（旋转轴、开场方向、流光方向、车顶高光）*
+ * 适配到车形点云。片段着色器逐字复用。                                *
+ * ------------------------------------------------------------------ */
+const VERTEX_SHADER = /* glsl */ `
+uniform float u_time;
+uniform float u_pixelScale;
+uniform float u_sizeBoost;
+uniform float u_scatter;
+uniform float u_scatterTwist;
+uniform float u_countdown;
+uniform float u_countdownRestore;
+uniform bool u_treeVisible;
+uniform float u_intro;
+uniform vec3 u_palette[5];
+uniform vec3 u_skyAtmo;
+uniform vec3 u_pulseOrigin;
+uniform float u_pulseAge;
+uniform float u_pulseStrength;
+
+attribute vec3 aScatterPos;
+attribute vec3 aColorSpec;
+attribute float aSize;
+attribute float aPhase;
+attribute float aKind;
+attribute float aSpeed;
+
+out vec3 v_color;
+out float v_phase;
+out float v_speed;
+out float v_rippleBoost;
+flat out int v_kind;
+
+vec2 rot2(vec2 v, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return mat2(c, -s, s, c) * v;
+}
+
+vec3 resolveRoleColor(float role, float secondaryBlend, float yPos) {
+  int idx = int(clamp(floor(role + 0.5), 0.0, 4.0));
+  vec3 c0 = u_palette[0];
+  vec3 base = c0;
+  if (idx == 1) base = u_palette[1];
+  else if (idx == 2) base = u_palette[2];
+  else if (idx == 3) base = u_palette[3];
+  else if (idx == 4) base = u_palette[4];
+  base = mix(base, c0, secondaryBlend * 0.45);
+  float crown = smoothstep(3.5, 4.6, yPos);
+  return mix(base, c0 * 1.18 + vec3(0.25, 0.16, 0.04), crown * 0.36);
+}
+
+void main() {
+  int kind = int(aKind + 0.5);
+  bool carBody = kind == 1 || kind == 2 || kind == 3 || kind == 8 || kind == 11
+    || (kind == 10 && position.y >= 0.4);
+  if (!u_treeVisible && (carBody || kind == 6)) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    return;
+  }
+  vec3 pTree = position;
+
+  if (kind == 5 || kind == 12) {
+    pTree.y = mod(position.y - u_time * aSpeed + 38.0, 29.0) - 4.0;
+    pTree.x += sin(u_time * 0.39 + aPhase) * 0.85;
+    pTree.z += cos(u_time * 0.28 + aPhase * 0.81) * 0.48;
+  } else if (kind == 1 || kind == 2 || kind == 3 || kind == 7 || kind == 8 || kind == 10 || kind == 11) {
+    float spin = u_time * 0.055;
+    pTree.xz = rot2(pTree.xz, spin);
+    pTree.xz += 0.010 * vec2(sin(u_time * 1.2 + aPhase), cos(u_time * 1.1 + aPhase));
+  } else if (kind == 0 || kind == 13 || kind == 14) {
+    pTree.xz = rot2(pTree.xz, u_time * 0.014);
+    if (kind == 14) {
+      pTree.y += 0.13 * sin(u_time * aSpeed + aPhase);
+      pTree.xz += 0.18 * vec2(sin(u_time * 0.19 + aPhase), cos(u_time * 0.17 + aPhase));
+    }
+  }
+
+  float introFade = 1.0;
+  float introLead = 0.0;
+  float introScale = 1.0;
+
+  if (u_intro < 0.999) {
+    if (kind == 4 || kind == 5 || kind == 12) {
+      introFade = smoothstep(0.0, 0.22, u_intro);
+    } else if (kind == 0 || kind == 6 || kind == 7 || kind == 13 || kind == 14) {
+      float floorP = smoothstep(0.0, 0.38, u_intro);
+      if (floorP <= 0.001) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        gl_PointSize = 0.0;
+        return;
+      }
+      pTree.xz = rot2(pTree.xz * mix(0.06, 1.0, floorP), (1.0 - floorP) * 2.1);
+      introFade = floorP;
+      introScale = mix(0.45, 1.0, floorP);
+    } else {
+      float h = clamp((position.x + 6.5) / 13.0, 0.0, 1.0);
+      float front = smoothstep(0.14, 0.78, u_intro);
+      float appear = smoothstep(h - 0.07, h + 0.06, front * 1.07);
+      if (appear <= 0.001) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        gl_PointSize = 0.0;
+        return;
+      }
+      pTree.xz = rot2(pTree.xz * mix(1.42, 1.0, appear), (1.0 - appear) * 1.9);
+      pTree.y -= (1.0 - appear) * 0.35;
+      introFade = appear;
+      introScale = mix(0.35, 1.0, appear);
+      introLead = sin(appear * 3.14159265) * 1.35 * (1.0 - smoothstep(0.76, 0.92, u_intro));
+    }
+  }
+
+  vec3 p = pTree;
+  float morph = 0.0;
+  if (u_scatter > 0.001) {
+    morph = smoothstep(0.0, 1.0, u_scatter);
+    if (kind != 4 && kind != 5 && kind != 12) {
+      float scatterHash = fract(aPhase * 13.719 + float(kind) * 0.173);
+      if (scatterHash > 0.75) {
+        float keepFade = 1.0 - smoothstep(0.08, 0.55, morph);
+        if (keepFade <= 0.001) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = 0.0;
+          return;
+        }
+        introFade *= keepFade;
+        introScale *= mix(0.3, 1.0, keepFade);
+      }
+    }
+    vec3 pScatter = aScatterPos;
+    if (kind != 4 && kind != 5 && kind != 12) {
+      float sSpin = u_time * 0.025 + aSpeed * 0.02;
+      pScatter.xz = rot2(pScatter.xz, sSpin);
+      pScatter.y += 0.18 * sin(u_time * 0.7 + aPhase);
+    } else if (kind == 5 || kind == 12) {
+      pScatter.y = pTree.y;
+      pScatter.xz = pTree.xz;
+    }
+    p = mix(pTree, pScatter, morph);
+    if (kind != 4 && kind != 5 && kind != 12) {
+      float swirl = sin(morph * 3.14159265) * u_scatterTwist;
+      float radialAtten = clamp(length(p.xz) * 0.16, 0.15, 1.45);
+      p.xz = rot2(p.xz, swirl * radialAtten);
+    }
+  }
+
+  v_rippleBoost = introLead;
+  if (u_pulseStrength > 0.001 && kind != 4 && kind != 5 && kind != 12) {
+    vec3 diff = p - u_pulseOrigin;
+    float dist = length(diff);
+    float waveRadius = u_pulseAge * 13.0;
+    float band = exp(-pow((dist - waveRadius) * 0.72, 2.0));
+    float env = exp(-u_pulseAge * 1.45) * u_pulseStrength;
+    float wave = band * env;
+    vec3 pushDir = dist > 0.001 ? diff / dist : vec3(0.0, 1.0, 0.0);
+    p += pushDir * wave * 0.36;
+    v_rippleBoost += wave * 1.55;
+  }
+
+  if ((kind == 1 || kind == 2) && u_intro > 0.85 && morph < 0.85) {
+    float hNorm = clamp((pTree.x + 6.5) / 13.0, 0.0, 1.0);
+    float c1 = fract(u_time * 0.155);
+    float c2 = fract(u_time * 0.155 + 0.5);
+    float d1 = hNorm - c1;
+    if (d1 > 0.5) d1 -= 1.0; else if (d1 < -0.5) d1 += 1.0;
+    float d2 = hNorm - c2;
+    if (d2 > 0.5) d2 -= 1.0; else if (d2 < -0.5) d2 += 1.0;
+    float w1 = exp(-pow(d1 * (d1 > 0.0 ? 28.0 : 10.5), 2.0));
+    float w2 = exp(-pow(d2 * (d2 > 0.0 ? 28.0 : 10.5), 2.0)) * 0.65;
+    float cometBoost = (w1 + w2) * smoothstep(0.85, 1.0, u_intro) * (1.0 - smoothstep(0.15, 0.85, morph));
+    v_rippleBoost += cometBoost * (kind == 2 ? 0.92 : 0.52);
+  }
+
+  vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+  vec4 clip = projectionMatrix * mvPos;
+  gl_Position = clip;
+
+  float sz = aSize * u_pixelScale * u_sizeBoost * introScale / max(clip.w, 0.1);
+  if (kind == 6) sz *= 1.0 + 0.11 * sin(u_time * 3.4 + aPhase);
+  else if (kind == 0) sz *= 1.36;
+  else if (kind == 13) sz *= 1.15;
+  else if (kind == 1) sz *= 1.12;
+  else if (kind == 5) sz *= 1.25;
+
+  if (v_rippleBoost > 0.01) sz *= 1.0 + min(0.55, v_rippleBoost * 0.30);
+
+  float maxSize = (kind == 6) ? 96.0
+    : ((kind == 12) ? 52.0
+    : ((kind == 5) ? 16.0
+    : ((kind == 13) ? 10.0
+    : ((kind == 11 || kind == 10) ? 24.0
+    : ((kind == 4 || kind == 7) ? 9.0 : 12.0)))));
+  gl_PointSize = clamp(sz, 1.5, maxSize);
+
+  vec3 col = resolveRoleColor(aColorSpec.x, aColorSpec.z, p.y) * aColorSpec.y * introFade;
+
+  vec4 axisClip = projectionMatrix * vec4(modelViewMatrix[3].xyz + modelViewMatrix[1].xyz * p.y, 1.0);
+  float facing = clamp((axisClip.w - clip.w) / max(length(p.xz), 0.05), -1.0, 1.0);
+
+  if (kind == 1 || kind == 2 || kind == 8) {
+    col *= mix(0.48 + 0.52 * smoothstep(-0.65, 0.65, facing), 1.0, morph * 0.65);
+  } else if (kind == 3 || kind == 11) {
+    col *= mix(0.78 + 0.22 * smoothstep(-0.65, 0.65, facing), 1.0, morph * 0.65);
+  }
+
+  if (kind != 4 && kind != 6) {
+    float depthNorm = clamp((clip.w - 8.0) / 28.0, 0.0, 1.0);
+    float depthAtten = mix(1.12, 0.72, depthNorm);
+    float luma = dot(col, vec3(0.299, 0.587, 0.114));
+    vec3 atmoTint = vec3(luma) * 0.82 + u_skyAtmo * 14.0;
+    col = mix(col, atmoTint, depthNorm * 0.22) * depthAtten;
+  }
+
+  if (kind == 0 || kind == 13 || kind == 14 || kind == 7 || (kind == 10 && position.y < 0.4)) {
+    float outer = smoothstep(6.8, 13.0, length(position.xz));
+    float foreground = smoothstep(0.35, 1.0, -clip.y / max(clip.w, 0.1));
+    col *= 1.0 - outer * (0.32 + 0.14 * foreground) * (1.0 - morph);
+  }
+
+  v_color = col;
+  v_phase = aPhase;
+  v_speed = aSpeed;
+  v_kind = kind;
+}
+`;
+
+const FRAGMENT_SHADER = /* glsl */ `
+uniform float u_time;
+uniform float u_densityNormalizer;
+uniform vec3 u_starCore;
+
+in vec3 v_color;
+in float v_phase;
+in float v_speed;
+in float v_rippleBoost;
+flat in int v_kind;
+
+out vec4 fragColor;
+
+void main() {
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  float rr = dot(p, p);
+  if (rr > 1.0) discard;
+
+  float glow = 0.0;
+  float gain = 0.46;
+  float pulse = 0.84 + 0.16 * sin(u_time * (1.5 + v_speed) + v_phase * 7.2);
+
+  if (v_kind <= 3 || v_kind == 8 || v_kind == 13 || v_kind == 14) {
+    float expK = (v_kind == 2) ? 18.0 : ((v_kind == 0) ? 15.0 : 13.0);
+    float haloK = (v_kind == 8) ? 0.045 : ((v_kind == 1) ? 0.035 : 0.018);
+    glow = 0.92 * exp(-rr * expK) + haloK * exp(-rr * 2.8);
+    if (v_kind == 1) gain = 0.34;
+    else if (v_kind == 2) gain = 0.38;
+    else if (v_kind == 3) gain = 0.42;
+    else if (v_kind == 8) gain = 0.33;
+    else if (v_kind == 13) gain = 0.72;
+    else if (v_kind == 14) gain = 0.76;
+  } else if (v_kind == 4) {
+    glow = 0.90 * exp(-rr * 12.0) + 0.018 * exp(-rr * 3.0);
+    pulse = 0.70 + 0.30 * pow(0.5 + 0.5 * sin(u_time * 2.3 + v_phase * 6.8), 3.0);
+    gain = 1.05;
+  } else if (v_kind == 5) {
+    float a = v_phase * 1.9;
+    vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * p;
+    float diamond = 1.0 - smoothstep(0.32, 0.63, abs(q.x) + 0.80 * abs(q.y));
+    float shape = fract(v_phase * 3.34) > 0.82 ? diamond : exp(-rr * 9.0);
+    glow = 0.60 * exp(-rr * 10.0) + 0.18 * shape;
+    gain = 0.58;
+  } else if (v_kind == 7 || v_kind == 10) {
+    float sharp = (v_kind == 10) ? 30.0 : 24.0;
+    float crossRay = exp(-abs(p.x) * sharp) * exp(-abs(p.y) * 2.6)
+                   + exp(-abs(p.y) * sharp) * exp(-abs(p.x) * 2.6);
+    glow = 1.05 * exp(-rr * (v_kind == 10 ? 35.0 : 25.0)) + (v_kind == 10 ? 0.20 : 0.075) * crossRay;
+    if (v_kind == 10) {
+      pulse = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(u_time * (1.4 + v_speed) + v_phase), 5.0);
+      gain = 1.12;
+    } else {
+      gain = 0.88;
+    }
+  } else if (v_kind == 11) {
+    glow = 0.95 * exp(-rr * 9.0) + 0.07 * exp(-rr * 2.7);
+    pulse = 0.80 + 0.20 * sin(u_time * (1.1 + v_speed) + v_phase);
+    gain = 0.80;
+  } else if (v_kind == 12) {
+    glow = 0.25 * (1.0 - smoothstep(0.55, 1.0, sqrt(rr))) + 0.18 * exp(-rr * 3.0);
+    pulse = 0.95 + 0.05 * sin(u_time * 1.3 + v_phase);
+    gain = 0.45;
+  } else {
+    glow = 0.95 * exp(-rr * 7.0) + 0.025 * exp(-rr * 2.0);
+    pulse = 0.95 + 0.05 * sin(u_time * 1.3 + v_phase);
+    gain = 0.75;
+  }
+
+  vec3 emission = v_color * glow;
+  if (v_kind == 11) {
+    emission += vec3(1.0, 0.94, 0.95) * 0.50 * exp(-rr * 40.0);
+  }
+  if (v_rippleBoost > 0.01) {
+    emission += (u_starCore * 0.12 + v_color * 0.72) * glow * v_rippleBoost;
+  }
+
+  float normalization = (v_kind == 6) ? 1.0 : u_densityNormalizer;
+  fragColor = vec4(emission * pulse * gain * normalization, 1.0);
+}
+`;
+
+const BOTTOM = 0.46, HEIGHT = 3.8, BASE_R = 2.4;
+const BIG_SNOW_VS = /* glsl */ `
+uniform float u_time;
+uniform float u_pixelScale;
+uniform float u_intro;
+attribute float aSize;
+attribute float aPhase;
+attribute float aSpeed;
+attribute float aSpin;
+uniform float u_scatter;
+out vec2 v_lightDir;
+out float v_warmth;
+out float v_defocus;
+out float v_rot;
+out float v_alpha;
+out float v_phase;
+void main() {
+  vec3 p = position;
+  float drift = u_time * 0.24 + sin(u_time * 0.19) * 0.7;
+  p.y = mod(position.y - u_time * aSpeed + 30.0, 24.0) - 2.5;
+  p.x = mod(position.x + drift * (0.6 + aSpeed * 0.3) + sin(u_time * 0.48 + aPhase) * 1.15 + 14.0, 28.0) - 14.0;
+  p.z = position.z + cos(u_time * 0.36 + aPhase * 0.7) * 0.85;
+  vec4 clip = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  gl_Position = clip;
+  float treeY = clamp(p.y, ${BOTTOM}, ${HEIGHT});
+  float radius = ${BASE_R} * (1.0 - (treeY - ${BOTTOM}) / (${HEIGHT} - ${BOTTOM}));
+  float gap = length(vec2(max(length(p.xz) - radius, 0.0), p.y - treeY));
+  v_warmth = (1.0 - smoothstep(0.5, 7.0, gap)) * (1.0 - u_scatter)
+    * smoothstep(0.4, 0.86, u_intro);
+  vec3 toTree = mat3(modelViewMatrix) * (vec3(0.0, treeY, 0.0) - p);
+  v_lightDir = toTree.xy / max(length(toTree.xy), 0.5);
+  v_defocus = 1.0 - smoothstep(8.0, 13.0, clip.w);
+  float wrapFade = smoothstep(-2.3, 0.4, p.y)
+    * (1.0 - smoothstep(18.5, 21.3, p.y))
+    * smoothstep(3.5, 7.5, clip.w);
+  float introFade = smoothstep(0.18, 0.55, u_intro);
+  v_alpha = wrapFade * introFade * (1.0 - smoothstep(12.5, 14.0, abs(p.x)));
+  v_rot = aPhase + u_time * aSpin;
+  v_phase = aPhase;
+  gl_PointSize = clamp(aSize / max(clip.w, 0.1), 0.016, 0.078) * u_pixelScale;
+}
+`;
+const BIG_SNOW_FS = /* glsl */ `
+uniform float u_time;
+uniform vec3 u_tint;
+in vec2 v_lightDir;
+in float v_warmth;
+in float v_defocus;
+in float v_rot;
+in float v_alpha;
+in float v_phase;
+out vec4 fragColor;
+float sdSeg(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+float snowflakeCrystal(vec2 q) {
+  float r = length(q);
+  float a = atan(q.y, q.x);
+  const float SECTOR = 1.04719755;
+  a = abs(mod(a + 0.5 * SECTOR, SECTOR) - 0.5 * SECTOR);
+  vec2 w = r * vec2(cos(a), sin(a));
+  float growth = 0.5 + 0.5 * cos(v_phase * 3.0);
+  vec2 branch = vec2(0.5, 0.8660254);
+  vec2 base = vec2(0.34 + 0.06 * growth, 0.0);
+  vec2 fork = base + branch * (0.14 + 0.035 * growth);
+  float d = sdSeg(w, vec2(0.0), vec2(0.87, 0.0)) - mix(0.045, 0.016, r);
+  d = min(d, sdSeg(w, vec2(0.17, 0.0), vec2(0.1275, 0.0736)) - 0.019);
+  d = min(d, sdSeg(w, base, base + branch * (0.23 + 0.07 * growth)) - 0.024);
+  d = min(d, sdSeg(w, fork, fork + vec2(0.10, 0.0)) - 0.013);
+  d = min(d, sdSeg(w, vec2(0.58, 0.0), vec2(0.58, 0.0) + branch * (0.23 - 0.06 * growth)) - 0.021);
+  d = min(d, sdSeg(w, vec2(0.73, 0.0), vec2(0.79, 0.104)) - 0.016);
+  return d;
+}
+void main() {
+  if (v_alpha <= 0.005) discard;
+  vec2 uv = gl_PointCoord * 2.0 - 1.0;
+  float r = length(uv);
+  if (r > 1.0) discard;
+  float c = cos(v_rot);
+  float s = sin(v_rot);
+  float tilt = sin(v_phase + u_time * (0.58 + 0.15 * cos(v_phase)));
+  vec2 q = mat2(c, -s, s, c) * uv;
+  q.x /= 1.0 - 0.29 * tilt * tilt;
+  float d = snowflakeCrystal(q);
+  float aa = 0.65 * length(dFdx(q)) + 0.054 * v_defocus;
+  float crystal = 1.0 - smoothstep(-aa, aa, d);
+  float glint = 1.0 - smoothstep(0.0, 0.30, abs(dot(uv, vec2(0.8, -0.6)) - tilt));
+  float halo = exp(-max(d, 0.0) * 21.0) * 0.12;
+  float mask = 1.0 - smoothstep(0.90, 1.0, r);
+  vec3 frost = mix(vec3(0.82, 0.93, 1.0), u_tint, 0.12);
+  float facing = dot(vec2(uv.x, -uv.y), v_lightDir);
+  float warm = v_warmth * smoothstep(-0.48, 0.52, facing);
+  vec3 ice = mix(frost, vec3(1.0, 0.78, 0.43), warm);
+  vec3 light = ice * (crystal * (0.55 + 0.30 * warm) + halo) + vec3(0.30 * crystal * glint);
+  fragColor = vec4(light * mask * v_alpha * (1.0 - 0.24 * v_defocus), 1.0);
+}
+`;
+
+const QUAD_VS = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+const EXTRACT_FS = /* glsl */ `
+uniform sampler2D u_scene;
+uniform float u_threshold;
+varying vec2 vUv;
+void main() {
+  vec3 c = texture2D(u_scene, vUv).rgb;
+  gl_FragColor = vec4(max(c - vec3(u_threshold), vec3(0.0)), 1.0);
+}
+`;
+const BLUR_FS = /* glsl */ `
+uniform sampler2D u_tex;
+uniform vec2 u_step;
+varying vec2 vUv;
+void main() {
+  vec3 c = texture2D(u_tex, vUv).rgb * 0.2270270;
+  c += texture2D(u_tex, vUv + u_step * 1.3846154).rgb * 0.3162162;
+  c += texture2D(u_tex, vUv - u_step * 1.3846154).rgb * 0.3162162;
+  c += texture2D(u_tex, vUv + u_step * 3.2307692).rgb * 0.0702703;
+  c += texture2D(u_tex, vUv - u_step * 3.2307692).rgb * 0.0702703;
+  gl_FragColor = vec4(c, 1.0);
+}
+`;
+const COMPOSITE_FS = /* glsl */ `
+uniform sampler2D u_scene;
+uniform sampler2D u_bloom;
+uniform float u_bloomStrength;
+uniform float u_exposure;
+uniform float u_aspect;
+uniform vec3 u_skyBase;
+uniform vec3 u_skyGlow;
+uniform vec3 u_floorHaze;
+uniform float u_time;
+varying vec2 vUv;
+void main() {
+  vec3 hdr = texture2D(u_scene, vUv).rgb + texture2D(u_bloom, vUv).rgb * u_bloomStrength;
+  vec3 color = vec3(1.0) - exp(-max(hdr, vec3(0.0)) * u_exposure);
+  color = pow(color, vec3(1.04));
+  vec2 uv = (vUv - 0.5) * vec2(u_aspect, 1.0);
+  vec3 sky = u_skyBase + u_skyGlow * exp(-dot(uv, uv) * 1.3);
+  vec2 floorCloud = uv - vec2(0.0, -0.34);
+  float haze = exp(-((floorCloud.x * floorCloud.x) / 0.21 + (floorCloud.y * floorCloud.y) / 0.045));
+  sky += u_floorHaze * haze;
+  float vig = 1.0 - 0.24 * smoothstep(0.28, 1.32, length(uv));
+  vec3 finalCol = (color + sky) * vig;
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + fract(u_time * 13.7) * 64.0, vec2(0.06711056, 0.00583715))));
+  finalCol += (ign - 0.5) * (1.35 / 255.0);
+  gl_FragColor = vec4(max(finalCol, vec3(0.0)), 1.0);
+}
+`;
+
+/* ------------------------------------------------------------------ *
+ * 极氪 001 FR 车形点云：直接取自官网 3D 看车模型包的真实网格数据。      *
+ * 模型坐标 x=车宽 y=车高 z=车长(车头朝 -z)，单位米；这里映射到        *
+ * 着色器使用的 X=车长 Y=车高 Z=车宽。                                  *
+ * ------------------------------------------------------------------ */
+const CAR_SCALE = 2.6;
+const CAR_BASE_Y = 0.42;
+const CAR_Z_CENTER = (CAR_META.boundsMin[2] + CAR_META.boundsMax[2]) / 2;
+const CAR_Y_MIN = CAR_META.boundsMin[1];
+
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function decodeCarPoints() {
+  const posBytes = b64ToBytes(CAR_POS_B64);
+  const pos = new Int16Array(posBytes.buffer, 0, posBytes.byteLength >> 1);
+  const cls = b64ToBytes(CAR_CLS_B64);
+  const ny = new Int8Array(b64ToBytes(CAR_NY_B64).buffer);
+  return { pos, cls, ny, count: CAR_META.count, quant: CAR_META.quant };
+}
+
+// 材质类别 → 粒子角色。类别定义见导出脚本 export-embed.mjs
+// 0 车漆 1 玻璃 2 灯组 3 轮胎 4 金属 5 黑塑/碳纤维 6 红色件 7 内饰 8 特征棱线
+const CAR_CLASS_LOOK = [
+  { kind: 1, role: 1, gain: [0.50, 0.86], size: [0.036, 0.066], blend: 0.24, speed: 0 },
+  { kind: 2, role: 2, gain: [0.72, 1.12], size: [0.038, 0.070], blend: 0.20, speed: 0 },
+  { kind: 10, role: 4, gain: [1.00, 1.40], size: [0.080, 0.150], blend: 0.10, speed: [0.3, 0.9] },
+  { kind: 3, role: 3, gain: [0.32, 0.58], size: [0.034, 0.062], blend: 0.18, speed: 0 },
+  { kind: 11, role: 2, gain: [0.46, 0.78], size: [0.036, 0.066], blend: 0.18, speed: 0 },
+  { kind: 1, role: 3, gain: [0.30, 0.54], size: [0.034, 0.062], blend: 0.22, speed: 0 },
+  { kind: 11, role: 4, gain: [0.80, 1.15], size: [0.048, 0.086], blend: 0.12, speed: 0 },
+  { kind: 3, role: 0, gain: [0.12, 0.26], size: [0.030, 0.054], blend: 0.20, speed: 0 },
+  { kind: 2, role: 2, gain: [1.05, 1.48], size: [0.036, 0.060], blend: 0.14, speed: 0 },
+];
+
+function buildCarCloud(scale) {
+  const rng = new RNG(2026);
+  const extra = new RNG(8202026);
+  const positions = [], scatterPositions = [], colorSpecs = [], sizes = [], phases = [], kinds = [], speeds = [];
+  const n = (base) => Math.max(1, Math.round(base * scale));
+  const makeScatter = (tx, ty, tz, kind, rGen) => {
+    if (kind === 4 || kind === 5 || kind === 12) return [tx, ty, tz];
+    const angle = Math.atan2(tz, tx) + rGen.normal(0, 0.65) + ty * 0.22;
+    const baseR = kind === 0 || kind === 13 || kind === 14 ? rGen.between(6.5, 19.5) : rGen.between(3.2, 13.8);
+    const phi = rGen.between(-0.68, 0.78);
+    const sy = 2.2 + Math.sin(phi) * baseR * 0.68 + rGen.normal(0, 0.45);
+    const horiz = Math.cos(phi) * baseR;
+    return [horiz * Math.cos(angle), sy, horiz * Math.sin(angle)];
+  };
+  const add = (x, y, z, role, gain, blend, size, kind, speed = 0, rGen = rng) => {
+    positions.push(x, y, z);
+    const [sx, sy, sz] = makeScatter(x, y, z, kind, rGen);
+    scatterPositions.push(sx, sy, sz);
+    colorSpecs.push(role, gain, blend);
+    sizes.push(size);
+    phases.push(rGen.between(0, TAU));
+    kinds.push(kind);
+    speeds.push(speed);
+  };
+
+  // 真实车模点云（车身是主角，不随画质降采样）
+  const car = decodeCarPoints();
+  const carStride = scale < 0.25 ? 2 : 1;
+  for (let i = 0; i < car.count; i += carStride) {
+    const cls = car.cls[i];
+    const look = CAR_CLASS_LOOK[cls] || CAR_CLASS_LOOK[7];
+    const mx = (car.pos[i * 3] / 32767) * car.quant;
+    const my = (car.pos[i * 3 + 1] / 32767) * car.quant;
+    const mz = (car.pos[i * 3 + 2] / 32767) * car.quant;
+    const ny = car.ny[i] / 127;
+    const px = (mz - CAR_Z_CENTER) * CAR_SCALE;
+    const py = CAR_BASE_Y + (my - CAR_Y_MIN) * CAR_SCALE;
+    const pz = mx * CAR_SCALE;
+    // 用法线朝向给一点明暗，帮助读出车身形体
+    const shade = 0.76 + 0.30 * (ny * 0.5 + 0.5);
+    const speed = Array.isArray(look.speed) ? rng.between(look.speed[0], look.speed[1]) : look.speed;
+    add(px, py, pz, look.role, rng.between(look.gain[0], look.gain[1]) * shade, look.blend,
+      rng.between(look.size[0], look.size[1]), look.kind, speed);
+  }
+
+
+  // 车体投影范围内的底座粒子压暗，避免干扰车形轮廓
+  const footFade = (x, z) => {
+    const fx = Math.abs(x) / 7.4, fz = Math.abs(z) / 3.5;
+    const d = Math.max(fx, fz);
+    return 0.16 + 0.84 * smooth((d - 0.82) / 0.5);
+  };
+
+  // 银河底座：波纹同心环
+  const rings = [2, 2.7, 3.5, 4.4, 5.4, 6.5, 7.7, 9, 10.4, 11.9, 13.5, 15.3];
+  const ringWeight = rings.map((r) => Math.pow(r, 0.8));
+  const ringSum = ringWeight.reduce((a, b) => a + b, 0);
+  const pickRing = () => {
+    let r = rng.rand() * ringSum;
+    for (let i = 0; i < rings.length; i++) { r -= ringWeight[i]; if (r <= 0) return i; }
+    return rings.length - 1;
+  };
+  for (let i = 0; i < n(38000); i++) {
+    const base = rings[pickRing()];
+    const a = rng.between(0, TAU);
+    let r = base + 0.075 * Math.sin(3 * a + base * 0.8) + 0.04 * Math.sin(7 * a - base) + rng.normal(0, 0.10 + base * 0.016);
+    const edge = smooth((r - 10.5) / 6.5);
+    r += 0.10 * Math.pow(Math.max(0, r - 10), 2);
+    const role = rng.pick([0, 1, 2], [0.46, 0.34, 0.20]);
+    const px = r * Math.cos(a), pz = r * Math.sin(a);
+    add(px, rng.normal(0.02, 0.04), pz, role,
+      rng.between(0.45, 0.95) * (1 - edge) * 0.55 * footFade(px, pz), 0.25, rng.between(0.045, 0.095), 0);
+  }
+  // 底座盘面与四条螺旋臂
+  for (let i = 0; i < n(26000); i++) {
+    let r = Math.sqrt(rng.between(4, 16.6 * 16.6));
+    const a = rng.between(0, TAU);
+    const edge = smooth((r - 10.5) / 6.5);
+    r += 0.10 * Math.pow(Math.max(0, r - 10), 2);
+    const role = rng.pick([0, 1, 3], [0.44, 0.32, 0.24]);
+    const px = r * Math.cos(a), pz = r * Math.sin(a);
+    add(px, rng.normal(0.01, 0.05), pz, role,
+      rng.between(0.25, 0.72) * (1 - edge) * 0.55 * footFade(px, pz), 0.18, rng.between(0.044, 0.096), 0);
+  }
+  for (let i = 0; i < n(14000); i++) {
+    const arm = rng.int(4);
+    let r = rng.between(2.5, 16);
+    const a = (arm * Math.PI) / 2 + r * 0.33 + rng.normal(0, 0.10);
+    const f = rng.between(0.28, 0.80) * (1 - smooth((r - 10.5) / 6.5)) * 0.55;
+    r += 0.10 * Math.pow(Math.max(0, r - 10), 2);
+    const px = r * Math.cos(a), pz = r * Math.sin(a);
+    add(px, rng.normal(0.04, 0.035), pz, arm === 1 ? 1 : 0,
+      f * footFade(px, pz), 0.2, rng.between(0.05, 0.102), 0);
+  }
+  // 底座星芒与中心光核
+  for (let i = 0; i < n(3500); i++) {
+    let r = Math.sqrt(rng.between(2.5 * 2.5, 16 * 16));
+    const a = rng.between(0, TAU);
+    const fade = 1 - smooth((r - 10.5) / 6.5);
+    r += 0.10 * Math.pow(Math.max(0, r - 10), 2);
+    const role = rng.pick([4, 0, 1], [0.45, 0.29, 0.26]);
+    add(r * Math.cos(a), rng.between(0.03, 0.12), r * Math.sin(a), role,
+      1.15 * fade, 0.2, rng.between(0.094, 0.21), 7);
+  }
+  for (let i = 0; i < n(700); i++) {
+    const r = Math.abs(rng.normal(0.20, 0.11));
+    const a = rng.between(0, TAU);
+    add(r * Math.cos(a), rng.normal(0.4, 0.18), r * Math.sin(a), 0,
+      rng.between(0.9, 1.25), 0.1, rng.between(0.055, 0.11), 7);
+  }
+  add(0, 0.35, 0, 0, 0.55, 0.0, 1.45, 6);
+  add(0, 0.39, 0, 0, 1.05, 0.2, 0.52, 6);
+
+  // 背景星辰
+  for (let i = 0; i < n(12000); i++) {
+    const role = rng.pick([0, 2, 1], [0.43, 0.32, 0.25]);
+    add(rng.between(-45, 45), rng.between(-7, 33), rng.between(-45, 45), role,
+      rng.between(0.45, 1.15), 0.15, rng.between(0.09, 0.216), 4);
+  }
+  // 飘雪与柔焦光斑
+  for (let i = 0; i < n(3000); i++) {
+    const role = rng.pick([0, 2, 1], [0.42, 0.32, 0.26]);
+    add(rng.between(-18, 18), rng.between(-4, 27), rng.between(-18, 18), role,
+      rng.between(0.68, 1.25), 0.2, rng.between(0.1125, 0.275), 5, rng.between(0.45, 1.15));
+  }
+  for (let i = 0; i < n(55); i++) {
+    const role = rng.pick([0, 2, 1], [0.42, 0.32, 0.26]);
+    add(rng.between(-16, 16), rng.between(-3, 20), rng.between(-10, 12), role,
+      0.26, 0.15, rng.between(0.5, 1.12), 12, rng.between(0.35, 0.85));
+  }
+  // 底座外圈补充星尘
+  for (let i = 0; i < n(7000); i++) {
+    let r = Math.sqrt(extra.between(3.8 * 3.8, 16.5 * 16.5));
+    const a = extra.between(0, TAU);
+    const gain = extra.between(0.65, 1.15) * (1 - smooth((r - 10.5) / 6.5));
+    r += 0.10 * Math.pow(Math.max(0, r - 10), 2);
+    const role = extra.pick([4, 2, 1], [0.44, 0.30, 0.26]);
+    add(r * Math.cos(a), extra.between(0.025, 0.10), r * Math.sin(a), role, gain, 0.2,
+      extra.between(0.105, 0.22), 13, 0, extra);
+  }
+  for (let i = 0; i < n(3500); i++) {
+    const r = Math.sqrt(extra.between(7 * 7, 22 * 22));
+    const a = extra.between(0, TAU);
+    const y = -Math.log(Math.max(1e-7, extra.rand())) + 0.08;
+    const fade = (1 - smooth((r - 10) / 13)) * Math.exp(-y * 0.13);
+    const role = extra.pick([0, 2, 1], [0.45, 0.30, 0.25]);
+    add(r * Math.cos(a), y, r * Math.sin(a), role, fade * extra.between(0.38, 0.82), 0.15,
+      extra.between(0.085, 0.205), 14, extra.between(0.2, 0.65), extra);
+  }
+
+  const count = positions.length / 3;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('aScatterPos', new THREE.Float32BufferAttribute(scatterPositions, 3));
+  geometry.setAttribute('aColorSpec', new THREE.Float32BufferAttribute(colorSpecs, 3));
+  geometry.setAttribute('aSize', new THREE.Float32BufferAttribute(sizes, 1));
+  geometry.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
+  geometry.setAttribute('aKind', new THREE.Float32BufferAttribute(kinds, 1));
+  geometry.setAttribute('aSpeed', new THREE.Float32BufferAttribute(speeds, 1));
+  geometry.computeBoundingSphere();
+  return { geometry, count };
+}
+
+/* ------------------------------------------------------------------ *
+ * 场景装配
+ * ------------------------------------------------------------------ */
+const canvas = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({
+  canvas, antialias: false, alpha: false, depth: true, stencil: false, powerPreference: 'high-performance',
+});
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.autoClear = false;
+renderer.setPixelRatio(1);
+
+let themeId = 'violetNebula';
+let theme = THEMES[themeId];
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(47, 1, 0.1, 180);
+
+const uniforms = {
+  u_time: { value: 0 },
+  u_pixelScale: { value: 500 },
+  u_sizeBoost: { value: 1.14 },
+  u_densityNormalizer: { value: clamp(Math.pow(0.75 / qualityScale, 0.55), 0.75, 2.15) },
+  u_scatter: { value: 0 },
+  u_scatterTwist: { value: 1.35 },
+  u_countdown: { value: -1 },
+  u_countdownRestore: { value: 0 },
+  u_treeVisible: { value: true },
+  u_intro: { value: 0 },
+  u_palette: { value: theme.palette.map((c) => new THREE.Vector3(...c)) },
+  u_skyAtmo: { value: new THREE.Vector3(...theme.skyGlow) },
+  u_starCore: { value: new THREE.Vector3(...theme.starCore) },
+  u_pulseOrigin: { value: new THREE.Vector3(0, 2.0, 0) },
+  u_pulseAge: { value: 10 },
+  u_pulseStrength: { value: 0 },
+};
+const material = new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  uniforms,
+  vertexShader: VERTEX_SHADER,
+  fragmentShader: FRAGMENT_SHADER,
+  transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+});
+const cloud = buildCarCloud(qualityScale);
+const points = new THREE.Points(cloud.geometry, material);
+points.frustumCulled = false;
+scene.add(points);
+
+// 飘雪
+const snowRng = new RNG(992026);
+const snowCount = Math.max(6, Math.round(19 * qualityScale));
+const snowPos = new Float32Array(snowCount * 3), snowSize = new Float32Array(snowCount);
+const snowPhase = new Float32Array(snowCount), snowSpeed = new Float32Array(snowCount), snowSpin = new Float32Array(snowCount);
+for (let i = 0; i < snowCount; i++) {
+  snowPos[i * 3] = snowRng.between(-13.5, 13.5);
+  snowPos[i * 3 + 1] = snowRng.between(-2.0, 21.5);
+  snowPos[i * 3 + 2] = snowRng.between(-7.0, 10.5);
+  snowSize[i] = snowRng.between(0.76, 1.40);
+  snowPhase[i] = snowRng.between(0, TAU);
+  snowSpeed[i] = snowRng.between(0.52, 0.98);
+  snowSpin[i] = (snowRng.rand() < 0.5 ? -1 : 1) * snowRng.between(0.16, 0.40);
+}
+const snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+snowGeo.setAttribute('aSize', new THREE.BufferAttribute(snowSize, 1));
+snowGeo.setAttribute('aPhase', new THREE.BufferAttribute(snowPhase, 1));
+snowGeo.setAttribute('aSpeed', new THREE.BufferAttribute(snowSpeed, 1));
+snowGeo.setAttribute('aSpin', new THREE.BufferAttribute(snowSpin, 1));
+const p2 = theme.palette[2], tintMax = Math.max(1, p2[0], p2[1], p2[2]);
+const snowUniforms = {
+  u_scatter: uniforms.u_scatter,
+  u_time: { value: 0 }, u_pixelScale: { value: 500 }, u_intro: { value: 0 },
+  u_tint: { value: new THREE.Vector3(p2[0] / tintMax, p2[1] / tintMax, p2[2] / tintMax) },
+};
+const snowPoints = new THREE.Points(snowGeo, new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3, uniforms: snowUniforms,
+  vertexShader: BIG_SNOW_VS, fragmentShader: BIG_SNOW_FS,
+  transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+}));
+snowPoints.frustumCulled = false;
+scene.add(snowPoints);
+
+// 后处理
+const postScene = new THREE.Scene();
+const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const extractMat = new THREE.ShaderMaterial({
+  uniforms: { u_scene: { value: null }, u_threshold: { value: 0.56 } },
+  vertexShader: QUAD_VS, fragmentShader: EXTRACT_FS, depthTest: false, depthWrite: false,
+});
+const blurMat = new THREE.ShaderMaterial({
+  uniforms: { u_tex: { value: null }, u_step: { value: new THREE.Vector2(0.002, 0) } },
+  vertexShader: QUAD_VS, fragmentShader: BLUR_FS, depthTest: false, depthWrite: false,
+});
+const compositeMat = new THREE.ShaderMaterial({
+  uniforms: {
+    u_scene: { value: null }, u_bloom: { value: null },
+    u_bloomStrength: { value: 0.44 }, u_exposure: { value: 0.92 }, u_aspect: { value: 1 },
+    u_skyBase: { value: new THREE.Vector3(...theme.skyBase) },
+    u_skyGlow: { value: new THREE.Vector3(...theme.skyGlow) },
+    u_floorHaze: { value: new THREE.Vector3(...theme.floorHaze) },
+    u_time: { value: 0 },
+  },
+  vertexShader: QUAD_VS, fragmentShader: COMPOSITE_FS, depthTest: false, depthWrite: false,
+});
+const quadMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), compositeMat);
+quadMesh.frustumCulled = false;
+postScene.add(quadMesh);
+let mainTarget = null, bloomA = null, bloomB = null, bloomReady = false;
+function makeTarget(w, h, half) {
+  return new THREE.WebGLRenderTarget(w, h, {
+    type: half ? THREE.HalfFloatType : THREE.UnsignedByteType,
+    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+    wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping,
+    depthBuffer: false, stencilBuffer: false,
+  });
+}
+let renderW = 0, renderH = 0;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  let w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+  let h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+  const cap = 1920 / Math.max(w, h);
+  if (cap < 1) { w = Math.max(1, Math.round(w * cap)); h = Math.max(1, Math.round(h * cap)); }
+  if (w === renderW && h === renderH) return;
+  renderW = w; renderH = h;
+  renderer.setSize(w, h, false);
+  mainTarget?.dispose(); bloomA?.dispose(); bloomB?.dispose();
+  const gl = renderer.getContext();
+  const half = renderer.capabilities.isWebGL2 && Boolean(
+    gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+  mainTarget = makeTarget(w, h, half);
+  bloomA = makeTarget(Math.max(1, w >> 2), Math.max(1, h >> 2), half);
+  bloomB = makeTarget(Math.max(1, w >> 2), Math.max(1, h >> 2), half);
+  bloomReady = true;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  compositeMat.uniforms.u_aspect.value = w / h;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// 相机
+const cam = { yaw: -0.42, pitch: 0.17, distance: 15.5, targetYaw: -0.42, targetPitch: 0.17, targetDistance: 15.5 };
+function updateCamera(dt) {
+  cam.yaw = lerp(cam.yaw, cam.targetYaw, 1 - Math.pow(0.001, dt));
+  cam.pitch = lerp(cam.pitch, cam.targetPitch, 1 - Math.pow(0.001, dt));
+  cam.distance = lerp(cam.distance, cam.targetDistance, 1 - Math.pow(0.001, dt));
+  camera.position.set(
+    cam.distance * Math.cos(cam.pitch) * Math.sin(cam.yaw),
+    2.1 + cam.distance * Math.sin(cam.pitch),
+    cam.distance * Math.cos(cam.pitch) * Math.cos(cam.yaw)
+  );
+  camera.lookAt(0, 2.1, 0);
+}
+
+// 交互
+const dragging = new Map();
+let pinchDist = 0, downMeta = null;
+canvas.addEventListener('pointerdown', (e) => {
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  dragging.set(e.pointerId, [e.clientX, e.clientY]);
+  if (dragging.size === 1) downMeta = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
+  else downMeta = null;
+  if (dragging.size === 2) {
+    const pts = [...dragging.values()];
+    pinchDist = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!dragging.has(e.pointerId)) return;
+  const prev = dragging.get(e.pointerId);
+  const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+  dragging.set(e.pointerId, [e.clientX, e.clientY]);
+  if (downMeta && Math.hypot(e.clientX - downMeta.x, e.clientY - downMeta.y) > 7) downMeta.moved = true;
+  if (dragging.size === 1) {
+    cam.targetYaw -= dx * 0.005;
+    cam.targetPitch = clamp(cam.targetPitch + dy * 0.004, -0.25, 1.1);
+  } else if (dragging.size === 2) {
+    const pts = [...dragging.values()];
+    const d = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+    cam.targetDistance = clamp(cam.targetDistance * (pinchDist / Math.max(1, d)), 9, 42);
+    pinchDist = d;
+  }
+});
+canvas.addEventListener('pointerup', (e) => {
+  const wasTap = downMeta && !downMeta.moved && performance.now() - downMeta.t < 400 && dragging.size === 1;
+  dragging.delete(e.pointerId);
+  if (wasTap) triggerPulse(e.clientX, e.clientY);
+  if (dragging.size < 2) pinchDist = 0;
+});
+canvas.addEventListener('pointercancel', (e) => { dragging.delete(e.pointerId); pinchDist = 0; });
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  cam.targetDistance = clamp(cam.targetDistance * (1 + Math.sign(e.deltaY) * 0.08), 9, 42);
+}, { passive: false });
+
+function triggerPulse(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1
+  );
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(ndc, camera);
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -2.0);
+  const hit = new THREE.Vector3();
+  if (ray.ray.intersectPlane(plane, hit)) uniforms.u_pulseOrigin.value.copy(hit);
+  uniforms.u_pulseAge.value = 0;
+  uniforms.u_pulseStrength.value = 1.0;
+}
+
+// 主题与轮播
+const lerpState = {
+  palette: theme.palette.map((c) => new THREE.Vector3(...c)),
+  skyBase: new THREE.Vector3(...theme.skyBase),
+  skyGlow: new THREE.Vector3(...theme.skyGlow),
+  floorHaze: new THREE.Vector3(...theme.floorHaze),
+  starCore: new THREE.Vector3(...theme.starCore),
+};
+let rotationEnabled = true, rotationTimer = 0;
+const btnShape = document.getElementById('btn-shape');
+const btnTheme = document.getElementById('btn-theme');
+const btnRotate = document.getElementById('btn-rotate');
+const stat = document.getElementById('stat');
+function setTheme(id, fromRotation = false) {
+  if (!THEMES[id]) return;
+  themeId = id;
+  theme = THEMES[id];
+  btnTheme.querySelector('b').textContent = theme.name;
+  if (!fromRotation) rotationTimer = 0;
+}
+function toggleShape() {
+  const scatter = uniforms.u_scatter.value > 0.5;
+  uniforms.u_scatter.value = scatter ? 0 : 1;
+  btnShape.querySelector('b').textContent = scatter ? '整车' : '星云';
+}
+function nextTheme() {
+  const idx = THEME_ORDER.indexOf(themeId);
+  setTheme(THEME_ORDER[(idx + 1) % THEME_ORDER.length]);
+}
+btnShape.addEventListener('click', toggleShape);
+btnTheme.addEventListener('click', nextTheme);
+btnRotate.addEventListener('click', () => {
+  rotationEnabled = !rotationEnabled;
+  btnRotate.querySelector('b').textContent = rotationEnabled ? '开启' : '暂停';
+  rotationTimer = 0;
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); toggleShape(); }
+  else if (e.key === 'c' || e.key === 'C') nextTheme();
+  else if (e.key === 'r' || e.key === 'R') btnRotate.click();
+});
+
+function updateThemeLerp(dt) {
+  const t = 1 - Math.pow(0.02, dt);
+  for (let i = 0; i < 5; i++) {
+    lerpState.palette[i].x = lerp(lerpState.palette[i].x, theme.palette[i][0], t);
+    lerpState.palette[i].y = lerp(lerpState.palette[i].y, theme.palette[i][1], t);
+    lerpState.palette[i].z = lerp(lerpState.palette[i].z, theme.palette[i][2], t);
+    uniforms.u_palette.value[i].copy(lerpState.palette[i]);
+  }
+  const fields = ['skyBase', 'skyGlow', 'floorHaze', 'starCore'];
+  for (const f of fields) {
+    const v = lerpState[f], target = theme[f];
+    v.x = lerp(v.x, target[0], t); v.y = lerp(v.y, target[1], t); v.z = lerp(v.z, target[2], t);
+  }
+  uniforms.u_skyAtmo.value.copy(lerpState.skyGlow);
+  uniforms.u_starCore.value.copy(lerpState.starCore);
+  compositeMat.uniforms.u_skyBase.value.copy(lerpState.skyBase);
+  compositeMat.uniforms.u_skyGlow.value.copy(lerpState.skyGlow);
+  compositeMat.uniforms.u_floorHaze.value.copy(lerpState.floorHaze);
+  const p = lerpState.palette[2];
+  const m = Math.max(1, p.x, p.y, p.z);
+  snowUniforms.u_tint.value.set(p.x / m, p.y / m, p.z / m);
+}
+
+// 主循环
+let elapsed = 0, lastTs = 0, introElapsed = 0, frozenTime = null;
+const INTRO_DURATION = 3.6;
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+  lastTs = ts;
+  elapsed = frozenTime === null ? elapsed + dt : frozenTime;
+  introElapsed = Math.min(INTRO_DURATION, introElapsed + dt);
+  const intro = smooth(introElapsed / INTRO_DURATION);
+
+  if (rotationEnabled && intro >= 1) {
+    rotationTimer += dt * 1000;
+    if (rotationTimer >= ROTATION_MS) {
+      rotationTimer = 0;
+      const idx = THEME_ORDER.indexOf(themeId);
+      setTheme(THEME_ORDER[(idx + 1) % THEME_ORDER.length], true);
+    }
+  }
+  updateThemeLerp(dt);
+  updateCamera(dt);
+
+  const pixelScale = (renderH * 0.5) / Math.tan((47 * Math.PI) / 360);
+  uniforms.u_time.value = elapsed;
+  uniforms.u_pixelScale.value = pixelScale;
+  uniforms.u_intro.value = intro;
+  snowUniforms.u_time.value = elapsed;
+  snowUniforms.u_pixelScale.value = pixelScale;
+  snowUniforms.u_intro.value = intro;
+  compositeMat.uniforms.u_time.value = elapsed;
+  if (uniforms.u_pulseStrength.value > 0.001) {
+    uniforms.u_pulseAge.value += dt;
+    if (uniforms.u_pulseAge.value > 3.2) uniforms.u_pulseStrength.value = 0;
+  }
+
+  renderer.setRenderTarget(mainTarget);
+  renderer.setClearColor(0x000000, 1);
+  renderer.clear(true, false, false);
+  renderer.render(scene, camera);
+
+  if (bloomReady) {
+    extractMat.uniforms.u_scene.value = mainTarget.texture;
+    quadMesh.material = extractMat;
+    renderer.setRenderTarget(bloomA);
+    renderer.clear(true, false, false);
+    renderer.render(postScene, postCamera);
+    blurMat.uniforms.u_tex.value = bloomA.texture;
+    blurMat.uniforms.u_step.value.set(1 / bloomA.width, 0);
+    quadMesh.material = blurMat;
+    renderer.setRenderTarget(bloomB);
+    renderer.clear(true, false, false);
+    renderer.render(postScene, postCamera);
+    blurMat.uniforms.u_tex.value = bloomB.texture;
+    blurMat.uniforms.u_step.value.set(0, 1 / bloomB.height);
+    quadMesh.material = blurMat;
+    renderer.setRenderTarget(bloomA);
+    renderer.clear(true, false, false);
+    renderer.render(postScene, postCamera);
+  }
+
+  compositeMat.uniforms.u_scene.value = mainTarget.texture;
+  compositeMat.uniforms.u_bloom.value = bloomReady ? bloomA.texture : mainTarget.texture;
+  quadMesh.material = compositeMat;
+  renderer.setRenderTarget(null);
+  renderer.render(postScene, postCamera);
+
+  if ((ts | 0) % 1000 < 20) stat.textContent = `${cloud.count.toLocaleString()} 粒子 · ${theme.name}`;
+}
+requestAnimationFrame(frame);
+
+window.__zeekrDemo = {
+  uniforms, setTheme, toggleShape, triggerPulse, cam,
+  freezeTime: (t) => { frozenTime = t; },
+  getState: () => ({ themeId, scatter: uniforms.u_scatter.value, count: cloud.count, rotationEnabled }),
+};
+</script>
+</body>
+</html>

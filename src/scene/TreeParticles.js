@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { buildCarTargets, decodeCarPoints,
+  CAR_HALF_LENGTH, CAR_HALF_WIDTH, CAR_HEIGHT, CAR_BASE_Y,
+  CAR_GAIN_BOOST, CAR_SIZE_BOOST } from './CarCloud.js';
 
 const TAU = Math.PI * 2;
 const HEIGHT = 9.5;
@@ -17,6 +20,20 @@ const smooth = (x) => {
   const t = clamp(x, 0, 1);
   return t * t * (3 - 2 * t);
 };
+
+// 车模点云解码一次即可复用（画质切换会多次重建几何体）
+let CAR_POINTS = null;
+let CAR_PROMISE = null;
+
+/** 懒加载车模点云数据（约 1MB），避免拖慢首屏。 */
+function loadCarPoints() {
+  if (CAR_POINTS) return Promise.resolve(CAR_POINTS);
+  CAR_PROMISE ??= import('../zeekr-car-data.js').then((mod) => {
+    CAR_POINTS = decodeCarPoints(mod.CAR_META, mod.CAR_POS_B64, mod.CAR_CLS_B64, mod.CAR_NY_B64);
+    return CAR_POINTS;
+  });
+  return CAR_PROMISE;
+}
 
 function createDigitTexture() {
   const data = new Float32Array(DIGIT_SAMPLES * DIGIT_PATHS.length * 4);
@@ -130,8 +147,12 @@ uniform vec3 u_skyAtmo;
 uniform vec3 u_pulseOrigin;
 uniform float u_pulseAge;
 uniform float u_pulseStrength;
+uniform float u_carScale;
 
 attribute vec3 aScatterPos;
+attribute vec3 aCarPos;    // 车形目标位置（仅树体粒子有效）
+attribute vec4 aCarSpec;   // x: 角色, y: 亮度增益, z: 尺寸, w: 粒子种类
+attribute float aCarOn;    // 1 = 该粒子在星云态重组为极氪 001
 attribute vec3 aColorSpec; // x: 主色调索引(0..4), y: 亮度增益, z: 辅助色混合权重
 attribute float aSize;
 attribute float aPhase;
@@ -143,6 +164,12 @@ out float v_phase;
 out float v_speed;
 out float v_rippleBoost;
 flat out int v_kind;
+
+const vec3 CAR_CENTER = vec3(0.0, ${CAR_BASE_Y + CAR_HEIGHT / 2}, 0.0);
+const vec3 CAR_HALF = vec3(${CAR_HALF_LENGTH}, ${CAR_HEIGHT / 2}, ${CAR_HALF_WIDTH});
+const float CAR_LEN = ${CAR_HALF_LENGTH * 2};
+const float CAR_GAIN = ${CAR_GAIN_BOOST.toFixed(3)};
+const float CAR_SIZE = ${CAR_SIZE_BOOST.toFixed(3)};
 
 vec2 rot2(vec2 v, float a) {
   float c = cos(a);
@@ -256,13 +283,15 @@ void main() {
     pTree = mix(pTree, digitPos, digitAmount);
   }
 
-  // 3. 树 <-> 星云 平滑变形（u_scatter <= 0.001 时直接走快速路径跳过星云运算）
+  // 3. 树 <-> 星云 / 极氪 001 平滑变形（u_scatter <= 0.001 时直接走快速路径跳过星云运算）
   vec3 p = pTree;
   float morph = 0.0;
+  float carMix = 0.0;
   if (u_scatter > 0.001) {
     morph = smoothstep(0.0, 1.0, u_scatter);
-    if (kind != 4 && kind != 5 && kind != 12) {
-      // 星云散开态只保留 75% 粒子，兼顾通透美感与高帧率
+    bool carOn = aCarOn > 0.5;
+    if (!carOn && kind != 4 && kind != 5 && kind != 12) {
+      // 星云散开态只保留 75% 粒子，兼顾通透美感与高帧率（车形粒子不裁剪，保证轮廓完整）
       float scatterHash = fract(aPhase * 13.719 + float(kind) * 0.173);
       if (scatterHash > 0.75) {
         float keepFade = 1.0 - smoothstep(0.08, 0.55, morph);
@@ -276,7 +305,11 @@ void main() {
       }
     }
     vec3 pScatter = aScatterPos;
-    if (kind != 4 && kind != 5 && kind != 12) {
+    if (carOn) {
+      // 树体粒子在星云态重组为极氪 001 点云
+      pScatter = CAR_CENTER + (aCarPos - CAR_CENTER) * u_carScale;
+      carMix = morph;
+    } else if (kind != 4 && kind != 5 && kind != 12) {
       float sSpin = u_time * 0.025 + aSpeed * 0.02;
       pScatter.xz = rot2(pScatter.xz, sSpin);
       pScatter.y += 0.18 * sin(u_time * 0.7 + aPhase);
@@ -321,41 +354,61 @@ void main() {
     v_rippleBoost += cometBoost * (kind == 2 ? 0.92 : 0.52);
   }
 
+  // 4c. 车身高光扫掠：沿车长方向流动的流光，勾出溜背轮廓
+  if (carMix > 0.85) {
+    float cNorm = clamp((aCarPos.x + CAR_HALF.x) / CAR_LEN, 0.0, 1.0);
+    float s1 = fract(u_time * 0.13);
+    float s2 = fract(u_time * 0.13 + 0.5);
+    float e1 = cNorm - s1;
+    if (e1 > 0.5) e1 -= 1.0; else if (e1 < -0.5) e1 += 1.0;
+    float e2 = cNorm - s2;
+    if (e2 > 0.5) e2 -= 1.0; else if (e2 < -0.5) e2 += 1.0;
+    float sweep = exp(-pow(e1 * (e1 > 0.0 ? 24.0 : 9.0), 2.0))
+      + 0.6 * exp(-pow(e2 * (e2 > 0.0 ? 24.0 : 9.0), 2.0));
+    v_rippleBoost += sweep * smoothstep(0.85, 1.0, carMix) * 0.55;
+  }
+
+  // 车形粒子在星云态改用材质类别对应的外观
+  int effKind = (carMix > 0.5) ? int(aCarSpec.w + 0.5) : kind;
+  float effSize = mix(aSize, aCarSpec.z * CAR_SIZE, carMix);
+  float effGain = mix(aColorSpec.y, aCarSpec.y * CAR_GAIN, carMix);
+  float effRole = mix(aColorSpec.x, aCarSpec.x, carMix);
+
   vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
   vec4 clip = projectionMatrix * mvPos;
   gl_Position = clip;
 
-  float sz = aSize * u_pixelScale * u_sizeBoost * introScale / max(clip.w, 0.1);
-  if (kind == 6) sz *= 1.0 + 0.11 * sin(u_time * 3.4 + aPhase);
-  else if (kind == 0) sz *= 1.36;
-  else if (kind == 13) sz *= 1.15;
-  else if (kind == 1) sz *= 1.12;
-  else if (kind == 5) sz *= 1.25;
+  float sz = effSize * u_pixelScale * u_sizeBoost * introScale / max(clip.w, 0.1);
+  if (effKind == 6) sz *= 1.0 + 0.11 * sin(u_time * 3.4 + aPhase);
+  else if (effKind == 0) sz *= 1.36;
+  else if (effKind == 13) sz *= 1.15;
+  else if (effKind == 1) sz *= 1.12;
+  else if (effKind == 5) sz *= 1.25;
 
   if (v_rippleBoost > 0.01) sz *= 1.0 + min(0.55, v_rippleBoost * 0.30);
 
-  float maxSize = (kind == 6) ? 96.0
-    : ((kind == 12) ? 52.0
-    : ((kind == 5) ? 16.0
-    : ((kind == 13) ? 10.0
-    : ((kind == 11 || kind == 10) ? 24.0
-    : ((kind == 4 || kind == 7) ? 9.0 : 12.0)))));
+  float maxSize = (effKind == 6) ? 96.0
+    : ((effKind == 12) ? 52.0
+    : ((effKind == 5) ? 16.0
+    : ((effKind == 13) ? 10.0
+    : ((effKind == 11 || effKind == 10) ? 24.0
+    : ((effKind == 4 || effKind == 7) ? 9.0 : 12.0)))));
   gl_PointSize = clamp(sz, 1.5, maxSize);
 
-  vec3 col = resolveRoleColor(aColorSpec.x, aColorSpec.z, p.y) * aColorSpec.y * introFade;
+  vec3 col = resolveRoleColor(effRole, aColorSpec.z, p.y) * effGain * introFade;
 
   // 利用 modelViewMatrix 第 2 列 + 第 4 列直接求轴心 clip.w，避免额外矩阵乘法
   vec4 axisClip = projectionMatrix * vec4(modelViewMatrix[3].xyz + modelViewMatrix[1].xyz * p.y, 1.0);
   float facing = clamp((axisClip.w - clip.w) / max(length(p.xz), 0.05), -1.0, 1.0);
 
-  if (kind == 1 || kind == 2 || kind == 8) {
+  if (effKind == 1 || effKind == 2 || effKind == 8) {
     col *= mix(0.48 + 0.52 * smoothstep(-0.65, 0.65, facing), 1.0, morph * 0.65);
-  } else if (kind == 3 || kind == 11) {
+  } else if (effKind == 3 || effKind == 11) {
     col *= mix(0.78 + 0.22 * smoothstep(-0.65, 0.65, facing), 1.0, morph * 0.65);
   }
 
   // 大气透视：远端粒子略暗并向主题夜空色调融合，增强空间纵深感
-  if (kind != 4 && kind != 6) {
+  if (effKind != 4 && effKind != 6) {
     float depthNorm = clamp((clip.w - 8.0) / 28.0, 0.0, 1.0);
     float depthAtten = mix(1.12, 0.72, depthNorm);
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -369,6 +422,21 @@ void main() {
     float foreground = smoothstep(0.35, 1.0, -clip.y / max(clip.w, 0.1));
     col *= 1.0 - outer * (0.32 + 0.14 * foreground) * (1.0 - morph);
   }
+
+  // 星云态下为车形让出舞台：车体包围盒内、以及屏幕上压在车形范围内的非车粒子一律压暗
+  if (aCarOn < 0.5 && morph > 0.001) {
+    vec3 rel = abs(p - CAR_CENTER) / (CAR_HALF * u_carScale);
+    float box = 1.0 - smoothstep(0.85, 1.9, max(rel.x, max(rel.y, rel.z)));
+    vec4 carClip = projectionMatrix * modelViewMatrix * vec4(CAR_CENTER, 1.0);
+    float carAspect = projectionMatrix[1][1] / projectionMatrix[0][0];
+    vec2 d = (clip.xy / max(clip.w, 0.1) - carClip.xy / max(carClip.w, 0.1)) * vec2(carAspect, 1.0);
+    float k = projectionMatrix[1][1] * u_carScale / max(carClip.w, 0.1);
+    vec2 e = d / vec2(CAR_HALF.x * k * 1.05, CAR_HALF.y * k * 1.55);
+    float screenMask = carClip.w > 0.0 ? 1.0 - smoothstep(0.78, 1.32, length(e)) : 0.0;
+    float inside = max(box, screenMask);
+    col *= 1.0 - inside * morph * 0.95;
+  }
+
   float digitLight = digitAmount * (1.0 - morph);
   if (digitLight > 0.0) {
     float glint = pow(sparkle, 8.0);
@@ -383,7 +451,7 @@ void main() {
   v_color = col;
   v_phase = aPhase;
   v_speed = aSpeed;
-  v_kind = digitLight > 0.5 ? 1 : kind;
+  v_kind = digitLight > 0.5 ? 1 : effKind;
 }
 `;
 
@@ -493,7 +561,9 @@ void main() {
   float morph = smoothstep(0.0, 1.0, u_scatter);
   vec3 p = mix(position, vec3(0.0, ${STAR_SCATTER_HEIGHT}, 0.0), morph);
 
-  float starP = smoothstep(0.70, 0.92, u_intro) * u_countdownVisibility;
+  // 星云态由极氪 001 接管画面，顶星随散开淡出，避免压在车顶上
+  float starP = smoothstep(0.70, 0.92, u_intro) * u_countdownVisibility
+    * (1.0 - smoothstep(0.0, 0.55, u_scatter));
   v_flash = starP;
   if (starP <= 0.001) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -718,6 +788,7 @@ export class TreeParticles {
       u_pulseOrigin: { value: new THREE.Vector3(0, 4.6, 0) },
       u_pulseAge: { value: 10 },
       u_pulseStrength: { value: 0 },
+      u_carScale: { value: 1 },
     };
 
     this.material = new THREE.ShaderMaterial({
@@ -1087,8 +1158,40 @@ export class TreeParticles {
     this.uniforms.u_densityNormalizer.value = clamp(Math.pow(0.75 / qualityScale, 0.55), 0.75, 2.15);
     this.uniforms.u_sizeBoost.value = sizeBoost;
 
+    // 树体粒子在星云态重组为极氪 001 点云（与着色器里的 treeBody 判定保持一致）
+    const total = kinds.length;
+    const carPos = new Float32Array(total * 3);
+    const carSpec = new Float32Array(total * 4);
+    const carOn = new Float32Array(total);
+    const bodyIndices = [];
+    for (let i = 0; i < total; i++) {
+      const k = kinds[i];
+      if (k === 1 || k === 2 || k === 3 || k === 8 || k === 11 || (k === 10 && positions[i * 3 + 1] >= 0.4)) {
+        bodyIndices.push(i);
+      }
+    }
+    this._bodyIndices = bodyIndices;
+    this.carParticleCount = bodyIndices.length;
+    if (CAR_POINTS && bodyIndices.length) {
+      const targets = buildCarTargets(CAR_POINTS, bodyIndices.length, new RNG(20260101));
+      for (let j = 0; j < bodyIndices.length; j++) {
+        const i = bodyIndices[j];
+        carPos[i * 3] = targets.pos[j * 3];
+        carPos[i * 3 + 1] = targets.pos[j * 3 + 1];
+        carPos[i * 3 + 2] = targets.pos[j * 3 + 2];
+        carSpec[i * 4] = targets.spec[j * 4];
+        carSpec[i * 4 + 1] = targets.spec[j * 4 + 1];
+        carSpec[i * 4 + 2] = targets.spec[j * 4 + 2];
+        carSpec[i * 4 + 3] = targets.spec[j * 4 + 3];
+        carOn[i] = 1;
+      }
+    }
+
     this.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     this.geometry.setAttribute('aScatterPos', new THREE.Float32BufferAttribute(scatterPositions, 3));
+    this.geometry.setAttribute('aCarPos', new THREE.BufferAttribute(carPos, 3));
+    this.geometry.setAttribute('aCarSpec', new THREE.BufferAttribute(carSpec, 4));
+    this.geometry.setAttribute('aCarOn', new THREE.BufferAttribute(carOn, 1));
     this.geometry.setAttribute('aColorSpec', new THREE.Float32BufferAttribute(colorSpecs, 3));
     this.geometry.setAttribute('aSize', new THREE.Float32BufferAttribute(sizes, 1));
     this.geometry.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
@@ -1113,6 +1216,44 @@ export class TreeParticles {
     this.uniforms.u_treeVisible.value = visible;
     this.starPoints.visible = visible;
     this.starDepthPoints.visible = visible;
+  }
+
+  /** 车形整体缩放（竖屏窄视口下需要收一点，避免车长超出画面） */
+  setCarScale(scale) {
+    this.uniforms.u_carScale.value = scale;
+  }
+
+  /**
+   * 懒加载车模点云并写入车形属性。
+   * 首帧不阻塞；数据到位后直接补丁到已建好的几何体，无需重建粒子。
+   */
+  async ensureCar() {
+    const car = await loadCarPoints();
+    const bodyIndices = this._bodyIndices;
+    if (!bodyIndices?.length) return false;
+    const carPos = this.geometry.getAttribute('aCarPos');
+    const carSpec = this.geometry.getAttribute('aCarSpec');
+    const carOn = this.geometry.getAttribute('aCarOn');
+    if (!carPos || !carSpec || !carOn) return false;
+    // 画质切换后重建过几何体，属性已是最新，无需重复写入
+    if (carOn.array[bodyIndices[0]] > 0.5) return true;
+
+    const targets = buildCarTargets(car, bodyIndices.length, new RNG(20260101));
+    for (let j = 0; j < bodyIndices.length; j++) {
+      const i = bodyIndices[j];
+      carPos.array[i * 3] = targets.pos[j * 3];
+      carPos.array[i * 3 + 1] = targets.pos[j * 3 + 1];
+      carPos.array[i * 3 + 2] = targets.pos[j * 3 + 2];
+      carSpec.array[i * 4] = targets.spec[j * 4];
+      carSpec.array[i * 4 + 1] = targets.spec[j * 4 + 1];
+      carSpec.array[i * 4 + 2] = targets.spec[j * 4 + 2];
+      carSpec.array[i * 4 + 3] = targets.spec[j * 4 + 3];
+      carOn.array[i] = 1;
+    }
+    carPos.needsUpdate = true;
+    carSpec.needsUpdate = true;
+    carOn.needsUpdate = true;
+    return true;
   }
 
   update(dt, elapsed, pixelScale, scatterFactor, introProgress = 1, countdown = -1, countdownRestore = 0) {
@@ -1160,7 +1301,8 @@ export class TreeParticles {
 
   starBodyDepthAtNDC(camera, ndcX, ndcY, width, height, hardwarePointLimit) {
     const u = this.starUniforms;
-    const reveal = smooth((u.u_intro.value - 0.70) / 0.22) * u.u_countdownVisibility.value;
+    const reveal = smooth((u.u_intro.value - 0.70) / 0.22) * u.u_countdownVisibility.value
+      * (1 - smooth(u.u_scatter.value / 0.55));
     if (reveal <= 0.001) return Infinity;
 
     const star = this._starHitPoint.fromBufferAttribute(this.starGeometry.getAttribute('position'), 0);

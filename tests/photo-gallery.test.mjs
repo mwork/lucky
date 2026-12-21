@@ -82,13 +82,13 @@ test('a completed fireworks show scatters the scene while a cancelled or failed 
 test('the star masks photos behind its body and keeps photos in front selectable', () => {
   const { wall, camera } = gallery();
   const tree = new TreeParticles(Object.values(THEMES)[0]);
-  camera.position.y = 5.1;
-  camera.lookAt(0, 5.1, 0);
+  camera.position.y = 9.93;
+  camera.lookAt(0, 9.93, 0);
   camera.updateMatrixWorld();
-  tree.update(0, 0, 360 / Math.tan(47 * Math.PI / 360), 1, 1);
+  tree.update(0, 0, 360 / Math.tan(47 * Math.PI / 360), 0, 1);
   wall.anyOpacityVisible = true;
   wall.items.forEach((item, index) => {
-    item.cardGroup.position.set(0, 5.1, index ? 2 : -2);
+    item.cardGroup.position.set(0, 9.93, index ? 2 : -2);
     item.cardGroup.scale.setScalar(1);
     item.cardGroup.visible = true;
     item.currentOpacity = 1;
@@ -105,7 +105,32 @@ test('the star masks photos behind its body and keeps photos in front selectable
   assert.equal(experience.resolvePhotoAtNDC(0, 0), null);
   assert.equal(experience.resolvePhotoAtNDC(0, 0, 10), null);
   assert.equal(tree.starBodyDepthAtNDC(camera, 0.15, 0, 1280, 720, 224), Infinity);
-  tree.update(0, 0, 360 / Math.tan(47 * Math.PI / 360), 1, 0.3);
+  tree.update(0, 0, 360 / Math.tan(47 * Math.PI / 360), 0, 0.3);
+  assert.equal(experience.resolvePhotoAtNDC(0, 0), 'left');
+  tree.dispose();
+  wall.dispose();
+});
+
+test('the star fades out in nebula mode so it no longer masks photos', () => {
+  const { wall, camera } = gallery();
+  const tree = new TreeParticles(Object.values(THEMES)[0]);
+  camera.position.y = 5.1;
+  camera.lookAt(0, 5.1, 0);
+  camera.updateMatrixWorld();
+  tree.update(0, 0, 360 / Math.tan(47 * Math.PI / 360), 1, 1);
+  wall.anyOpacityVisible = true;
+  wall.items.forEach((item, index) => {
+    item.cardGroup.position.set(0, 5.1, index ? 2 : -2);
+    item.cardGroup.scale.setScalar(1);
+    item.cardGroup.visible = true;
+    item.currentOpacity = 1;
+  });
+  const experience = Object.assign(Object.create(Experience.prototype), {
+    photoWall: wall, treeParticles: tree, camera, canvas: { clientHeight: 720 },
+    renderW: 1280, renderH: 720, starPointLimit: 224,
+  });
+  wall.items[1].cardGroup.visible = false;
+  assert.equal(tree.starBodyDepthAtNDC(camera, 0, 0, 1280, 720, 224), Infinity);
   assert.equal(experience.resolvePhotoAtNDC(0, 0), 'left');
   tree.dispose();
   wall.dispose();

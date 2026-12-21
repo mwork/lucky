@@ -373,8 +373,18 @@ export class Experience {
     } else {
       this.mode = 'FOCUS';
     }
+    // 星云态要展示极氪 001，车模点云约 1MB，首次进入时懒加载
+    if (this.mode === 'SCATTER' || this.modeBeforeFocus === 'SCATTER') {
+      this.treeParticles.ensureCar().catch(() => {});
+    }
+    if (this.mode !== 'FOCUS') this._applyModeCamera(this.mode);
     this.onFocusChange(this.focusedPhotoId);
     this._emitStatus();
+  }
+
+  /** 树态用略高的俯角看整棵树；星云态放低视角，车身侧面轮廓最好认 */
+  _applyModeCamera(mode) {
+    this.targetPitch = mode === 'SCATTER' ? 0.17 : 0.36;
   }
 
   startCountdown() {
@@ -456,6 +466,8 @@ export class Experience {
     const target = nextMode || this.modeBeforeFocus || 'TREE';
     this.focusedPhotoId = null;
     this.mode = target === 'SCATTER' ? 'SCATTER' : 'TREE';
+    if (this.mode === 'SCATTER') this.treeParticles.ensureCar().catch(() => {});
+    this._applyModeCamera(this.mode);
     this.onFocusChange(null);
     this._emitStatus();
   }
@@ -656,13 +668,19 @@ export class Experience {
     const wide = frameTree && !this.mobile && window.innerWidth > 820
       ? clamp((this.camera.aspect - 1.1) / 0.45, 0, 1)
       : 0;
-    const distance = this.distance / (1 + 0.12 * wide * (1 - this.scatterFactor));
+    const distance = (this.distance / (1 + 0.12 * wide * (1 - this.scatterFactor)))
+      * (1 - 0.2 * this.scatterFactor);
     this.camera.position.set(
       distance * cp * cy,
       targetY + distance * sp,
       distance * cp * sy
     );
     this.camera.lookAt(0, targetY, 0);
+
+    // 车长约 11 个单位：宽屏下最多放大到 1.2（仍在星云画廊环半径 6.8 之内），窄视口按可视宽度收
+    const tanHalf = Math.tan((this.camera.fov * Math.PI) / 360);
+    const visibleHalfWidth = distance * tanHalf * this.camera.aspect;
+    this.treeParticles.setCarScale(clamp(visibleHalfWidth / 7.6, 0.5, 1.2));
   }
 
   _resize() {
@@ -873,6 +891,8 @@ export class Experience {
         }
         if (this.introProgress >= 1 && !this.introCompleted) {
           this.introCompleted = true;
+          // 开场结束后预热车模点云，切到星云态时无需等待加载
+          this.treeParticles.ensureCar().catch(() => {});
           this.onIntroComplete();
         }
       }

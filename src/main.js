@@ -152,6 +152,8 @@ async function start() {
     mode: experience.mode,
     theme: experience.targetTheme.name,
   });
+  // 调试句柄：供无头浏览器验证读取渲染状态
+  window.__luckyExperience = experience;
 }
 
 start().catch((err) => {
