@@ -10,6 +10,7 @@ import android.view.WindowManager;
 import android.webkit.WebView;
 
 import androidx.core.graphics.Insets;
+import androidx.core.view.OnApplyWindowInsetsListener;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -63,7 +64,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         // 监听挂在窗口内容根视图上，不占用 WebView 自己的 insets 分发
-        ViewCompat.setOnApplyWindowInsetsListener(content, new ViewCompat.OnApplyWindowInsetsListener() {
+        ViewCompat.setOnApplyWindowInsetsListener(content, new OnApplyWindowInsetsListener() {
             @Override
             public WindowInsetsCompat onApplyWindowInsets(View view, WindowInsetsCompat windowInsets) {
                 Insets bars = windowInsets.getInsets(
