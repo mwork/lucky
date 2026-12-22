@@ -1,8 +1,10 @@
 {
   "appId": "com.mwork.lucky",
   "appName": "Lucky",
-  "webDir": "dist",
+  "webDir": "web-shell",
   "server": {
+    "url": "https://mwork.github.io/lucky/",
     "androidScheme": "https"
-  }
+  },
+  "backgroundColor": "#040306"
 }
