@@ -88,6 +88,18 @@ if (fs.existsSync(JAVA_SRC)) {
   }
 }
 
+// 版本号：Capacitor 模板固定是 1 / 1.0，覆盖安装时需要递增 versionCode
+const GRADLE = path.join(WORK, 'app/build.gradle');
+if (fs.existsSync(GRADLE)) {
+  const VERSION_CODE = 2;
+  const VERSION_NAME = '1.1';
+  let gradle = fs.readFileSync(GRADLE, 'utf8');
+  gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${VERSION_CODE}`);
+  gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${VERSION_NAME}"`);
+  fs.writeFileSync(GRADLE, gradle);
+  patched.push(`version ${VERSION_NAME} (${VERSION_CODE})`);
+}
+
 const TMP_TGZ = path.join(ROOT, 'node_modules/.cache/lucky-android-template.tar.gz');
 fs.mkdirSync(path.dirname(TMP_TGZ), { recursive: true });
 await tar.create({ file: TMP_TGZ, cwd: WORK, gzip: true, portable: true }, ['.']);
