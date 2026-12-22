@@ -1,0 +1,8 @@
+{
+  "appId": "com.mwork.lucky",
+  "appName": "Lucky",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
