@@ -44,6 +44,11 @@ jobs:
       - name: Sync web assets into Android
         run: npx cap sync android
 
+      - name: Apply custom launcher icons
+        run: |
+          cp -r android-icons/. android/app/src/main/res/
+          ls -la android/app/src/main/res/mipmap-xxxhdpi/
+
       - name: Configure release signing
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
