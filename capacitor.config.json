@@ -3,7 +3,7 @@
   "appName": "Lucky",
   "webDir": "web-shell",
   "server": {
-    "url": "https://mwork.github.io/lucky/",
+    "url": "https://lucky.sharenet.top/",
     "androidScheme": "https"
   },
   "backgroundColor": "#040306"
