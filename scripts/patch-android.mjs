@@ -91,8 +91,8 @@ if (fs.existsSync(JAVA_SRC)) {
 // 版本号：Capacitor 模板固定是 1 / 1.0，覆盖安装时需要递增 versionCode
 const GRADLE = path.join(WORK, 'app/build.gradle');
 if (fs.existsSync(GRADLE)) {
-  const VERSION_CODE = 3;
-  const VERSION_NAME = '1.2';
+  const VERSION_CODE = 4;
+  const VERSION_NAME = '1.3';
   let gradle = fs.readFileSync(GRADLE, 'utf8');
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${VERSION_CODE}`);
   gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${VERSION_NAME}"`);
